@@ -7,6 +7,13 @@ import logging
 from functools import wraps
 from pathlib import Path
 
+import secrets
+import time
+import smtplib
+import ssl
+from email.message import EmailMessage
+
+
 from flask import Flask, render_template, request, redirect, url_for, flash, session, g, jsonify
 from werkzeug.security import generate_password_hash, check_password_hash
 
@@ -34,6 +41,10 @@ CANDIDATE_CONDITIONS = [
     "sinusitis", "anemia-related symptoms", "urinary tract infection",
     "skin irritation", "a condition requiring urgent medical assessment"
 ]
+
+# Gmail SMTP Configuration
+GMAIL_ADDRESS = os.environ.get("GMAIL_ADDRESS", "").strip()
+GMAIL_APP_PASSWORD = os.environ.get("GMAIL_APP_PASSWORD", "").replace(" ", "")
 
 
 def get_db():
@@ -82,6 +93,20 @@ def init_db():
                 FOREIGN KEY(user_id) REFERENCES users(id)
             )
         """)
+
+        # Password reset OTP storage
+        db.execute("""
+            CREATE TABLE IF NOT EXISTS password_reset_otps (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                email TEXT NOT NULL UNIQUE COLLATE NOCASE,
+                otp_hash TEXT NOT NULL,
+                expires_at INTEGER NOT NULL,
+                attempts INTEGER NOT NULL DEFAULT 0,
+                last_sent_at INTEGER NOT NULL,
+                verified_until INTEGER DEFAULT NULL
+            )
+        """)
+
         db.commit()
 
 
@@ -582,13 +607,347 @@ def logout():
     return redirect(url_for("auth"))
 
 
+
+def send_password_reset_otp(recipient_email, otp):
+    """Send a password-reset OTP using Gmail SMTP."""
+
+    if not GMAIL_ADDRESS or not GMAIL_APP_PASSWORD:
+        raise RuntimeError("Gmail SMTP is not configured.")
+
+    message = EmailMessage()
+    message["Subject"] = "HelpLine24/7 - Password Reset OTP"
+    message["From"] = f"HelpLine24/7 <{GMAIL_ADDRESS}>"
+    message["To"] = recipient_email
+
+    message.set_content(f"""
+Hello,
+
+We received a request to reset your HelpLine24/7 account password.
+
+Your OTP is: {otp}
+
+This OTP expires in 5 minutes.
+
+You can use it only once. Do not share this OTP with anyone.
+
+If you did not request a password reset, please ignore this email.
+
+Regards,
+HelpLine24/7 Security Team
+""")
+
+    context = ssl.create_default_context()
+
+    with smtplib.SMTP_SSL(
+        "smtp.gmail.com",
+        465,
+        context=context,
+        timeout=20
+    ) as server:
+        server.login(GMAIL_ADDRESS, GMAIL_APP_PASSWORD)
+        server.send_message(message)
+
+
+
 @app.route("/forgot-password", methods=["GET", "POST"])
 def forgot_password():
-    if request.method == "POST":
-        # A real reset flow needs verified email delivery and time-limited tokens.
-        flash("Password reset email is not configured yet. Contact the site administrator.", "info")
+
+    if request.method == "GET":
+        if session.get("reset_verified_until", 0) > int(time.time()):
+            return render_template(
+                "forgot_password.html",
+                step="reset",
+                email=session.get("reset_email", "")
+            )
+
+        if session.get("reset_email"):
+            return render_template(
+                "forgot_password.html",
+                step="verify",
+                email=session.get("reset_email", "")
+            )
+
+        return render_template("forgot_password.html", step="email")
+
+    action = request.form.get("action", "").strip()
+    db = get_db()
+    now = int(time.time())
+
+    # -----------------------------------------
+    # STEP 1: SEND OTP
+    # -----------------------------------------
+    if action == "send_otp":
+
+        email = request.form.get("email", "").strip().lower()
+
+        if not email or len(email) > 254 or not re.fullmatch(
+            r"[^@\s]+@[^@\s]+\.[^@\s]+", email
+        ):
+            flash("Please enter a valid email address.", "danger")
+            return render_template("forgot_password.html", step="email")
+
+        session.pop("reset_verified_until", None)
+        session["reset_email"] = email
+
+        user = db.execute(
+            "SELECT id FROM users WHERE email = ?",
+            (email,)
+        ).fetchone()
+
+        # Return the same message whether the account exists or not.
+        generic_message = (
+            "If an account exists with this email, a verification OTP "
+            "will be sent. Please check your inbox."
+        )
+
+        if user is None:
+            flash(generic_message, "info")
+            return render_template(
+                "forgot_password.html",
+                step="verify",
+                email=email
+            )
+
+        previous = db.execute(
+            "SELECT last_sent_at FROM password_reset_otps WHERE email = ?",
+            (email,)
+        ).fetchone()
+
+        if previous and now - previous["last_sent_at"] < 60:
+            flash(
+                "Please wait 60 seconds before requesting another OTP.",
+                "warning"
+            )
+            return render_template(
+                "forgot_password.html",
+                step="verify",
+                email=email
+            )
+
+        otp = f"{secrets.randbelow(1000000):06d}"
+        otp_hash = generate_password_hash(otp)
+
+        try:
+            send_password_reset_otp(email, otp)
+
+            db.execute("""
+                INSERT INTO password_reset_otps
+                    (email, otp_hash, expires_at, attempts,
+                     last_sent_at, verified_until)
+                VALUES (?, ?, ?, 0, ?, NULL)
+                ON CONFLICT(email) DO UPDATE SET
+                    otp_hash = excluded.otp_hash,
+                    expires_at = excluded.expires_at,
+                    attempts = 0,
+                    last_sent_at = excluded.last_sent_at,
+                    verified_until = NULL
+            """, (
+                email,
+                otp_hash,
+                now + 300,
+                now
+            ))
+
+            db.commit()
+
+            flash(generic_message, "success")
+
+        except Exception:
+            db.rollback()
+            logger.exception("Password reset OTP email delivery failed.")
+            flash(
+                "Unable to send the OTP right now. Please try again later.",
+                "danger"
+            )
+            return render_template(
+                "forgot_password.html",
+                step="email"
+            )
+
+        return render_template(
+            "forgot_password.html",
+            step="verify",
+            email=email
+        )
+
+    # -----------------------------------------
+    # STEP 2: VERIFY OTP
+    # -----------------------------------------
+    elif action == "verify_otp":
+
+        email = session.get("reset_email", "")
+        otp = request.form.get("otp", "").strip()
+
+        if not email:
+            flash("Please start the password reset process again.", "warning")
+            return redirect(url_for("forgot_password"))
+
+        if not re.fullmatch(r"\d{6}", otp):
+            flash("Enter a valid 6-digit OTP.", "danger")
+            return render_template(
+                "forgot_password.html",
+                step="verify",
+                email=email
+            )
+
+        record = db.execute(
+            "SELECT * FROM password_reset_otps WHERE email = ?",
+            (email,)
+        ).fetchone()
+
+        if not record:
+            flash("Invalid or expired OTP. Request a new one.", "danger")
+            return render_template(
+                "forgot_password.html",
+                step="verify",
+                email=email
+            )
+
+        if now > record["expires_at"]:
+            db.execute(
+                "DELETE FROM password_reset_otps WHERE email = ?",
+                (email,)
+            )
+            db.commit()
+
+            flash("OTP expired. Please request a new OTP.", "warning")
+            return render_template(
+                "forgot_password.html",
+                step="email"
+            )
+
+        if record["attempts"] >= 5:
+            db.execute(
+                "DELETE FROM password_reset_otps WHERE email = ?",
+                (email,)
+            )
+            db.commit()
+
+            flash(
+                "Too many incorrect attempts. Please request a new OTP.",
+                "danger"
+            )
+            return render_template(
+                "forgot_password.html",
+                step="email"
+            )
+
+        if not check_password_hash(record["otp_hash"], otp):
+            db.execute("""
+                UPDATE password_reset_otps
+                SET attempts = attempts + 1
+                WHERE email = ?
+            """, (email,))
+            db.commit()
+
+            flash("Incorrect OTP. Please try again.", "danger")
+            return render_template(
+                "forgot_password.html",
+                step="verify",
+                email=email
+            )
+
+        verified_until = now + 600
+
+        db.execute("""
+            UPDATE password_reset_otps
+            SET verified_until = ?
+            WHERE email = ?
+        """, (verified_until, email))
+        db.commit()
+
+        session["reset_verified_until"] = verified_until
+
+        flash("Email verified successfully. Set your new password.", "success")
+
+        return render_template(
+            "forgot_password.html",
+            step="reset",
+            email=email
+        )
+
+    # -----------------------------------------
+    # STEP 3: RESET PASSWORD
+    # -----------------------------------------
+    elif action == "reset_password":
+
+        email = session.get("reset_email", "")
+        verified_until = session.get("reset_verified_until", 0)
+
+        if not email or now > verified_until:
+            session.pop("reset_verified_until", None)
+            flash(
+                "Your verification session has expired. Please verify again.",
+                "warning"
+            )
+            return redirect(url_for("forgot_password"))
+
+        new_password = request.form.get("new_password", "")
+        confirm_password = request.form.get("confirm_password", "")
+
+        if len(new_password) < 8:
+            flash(
+                "Password must contain at least 8 characters.",
+                "danger"
+            )
+            return render_template(
+                "forgot_password.html",
+                step="reset",
+                email=email
+            )
+
+        if new_password != confirm_password:
+            flash("Passwords do not match.", "danger")
+            return render_template(
+                "forgot_password.html",
+                step="reset",
+                email=email
+            )
+
+        record = db.execute("""
+            SELECT verified_until
+            FROM password_reset_otps
+            WHERE email = ?
+        """, (email,)).fetchone()
+
+        if (
+            not record
+            or not record["verified_until"]
+            or now > record["verified_until"]
+        ):
+            session.pop("reset_verified_until", None)
+            flash("Verification expired. Please request a new OTP.", "warning")
+            return redirect(url_for("forgot_password"))
+
+        db.execute("""
+            UPDATE users
+            SET password_hash = ?
+            WHERE email = ?
+        """, (
+            generate_password_hash(new_password),
+            email
+        ))
+
+        db.execute(
+            "DELETE FROM password_reset_otps WHERE email = ?",
+            (email,)
+        )
+
+        db.commit()
+
+        session.pop("reset_email", None)
+        session.pop("reset_verified_until", None)
+
+        flash(
+            "Password reset successfully. You can now log in with your new password.",
+            "success"
+        )
+
         return redirect(url_for("auth") + "#login")
-    return render_template("forgot_password.html")
+
+    flash("Invalid password reset request.", "danger")
+    return redirect(url_for("forgot_password"))
+
 
 
 @app.route("/oauth-not-configured/<provider>")

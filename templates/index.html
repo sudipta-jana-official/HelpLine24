@@ -11,14 +11,73 @@
 
     <!-- External Custom CSS -->
     <link rel="stylesheet" href="{{ url_for('static', filename='css/index.css') }}">
+
+
 </head>
 <body>
+
+<!-- ==========================================
+             MAIN NAVIGATION
+=========================================== -->
+
+
+<!-- PRODUCTION STYLE NAVBAR -->
+<nav class="navbar navbar-expand-lg premium-navbar">
+    <div class="container">
+
+        <!-- Logo -->
+        <a class="navbar-brand" href="#home">
+            <i class="bi bi-heart-pulse-fill"></i>
+            HelpLine<span>24/7</span>
+        </a>
+
+        <!-- Mobile Toggle -->
+        <button class="navbar-toggler" type="button"
+                data-bs-toggle="collapse"
+                data-bs-target="#mainNavbar"
+                aria-controls="mainNavbar"
+                aria-expanded="false"
+                aria-label="Toggle navigation">
+            <span class="navbar-toggler-icon"></span>
+        </button>
+
+        <!-- Right Navigation -->
+        <div class="collapse navbar-collapse" id="mainNavbar">
+
+            <ul class="navbar-nav ms-auto align-items-lg-center">
+
+                <li class="nav-item">
+                    <a class="nav-link active" href="#home">Home</a>
+                </li>
+
+                <li class="nav-item">
+                    <a class="nav-link" href="#about">About Us</a>
+                </li>
+
+                <li class="nav-item">
+                    <a class="nav-link" href="#features">Features</a>
+                </li>
+
+                <li class="nav-item nav-auth-item">
+                    <a href="{{ url_for('auth') }}" class="nav-login">
+                        Login / Sign Up
+                        <i class="bi bi-arrow-up-right"></i>
+                    </a>
+                </li>
+
+            </ul>
+        </div>
+    </div>
+</nav>
+
+
+
 
 <!-- ==========================================
                 HERO SECTION
 =========================================== -->
 
-<section class="hero">
+<section class="hero" id="home">
 
     <!-- Background Overlay -->
 
@@ -590,7 +649,7 @@ Diseases Supported
 
 <h4 class="text-success">
 
-95%
+90%
 
 </h4>
 
@@ -794,9 +853,115 @@ and chat with the AI assistant.
 
 
 
-<!-- ==========================================
-            FINAL CALL TO ACTION
-=========================================== -->
+
+
+<!-- ABOUT US SECTION -->
+<section class="about-section" id="about">
+    <div class="container">
+
+        <!-- Section Heading -->
+        <div class="about-heading">
+            <span class="about-tag">ABOUT OUR TEAM</span>
+            <h2>Meet the People Behind <span>HelpLine24/7</span></h2>
+            <p>
+                We are a passionate team working together to make healthcare
+                assistance smarter, simpler, and more accessible through technology.
+            </p>
+        </div>
+
+        <!-- About Content -->
+        <div class="about-content">
+            <div class="about-info">
+                <h3>Building Technology for Better Healthcare</h3>
+                <p>
+                    HelpLine24/7 – HelpLine24/7 is an AI-powered healthcare
+                    assistance platform designed to help users understand
+                    health-related information and access digital support.
+                </p>
+                <p>
+                    Our team combines software development, artificial
+                    intelligence, and modern web technologies to create
+                    a simple and user-friendly healthcare experience.
+                </p>
+
+                <div class="about-highlights">
+                    <div class="highlight-item">
+                        <i class="bi bi-code-slash"></i>
+                        <span>Modern Technology</span>
+                    </div>
+                    <div class="highlight-item">
+                        <i class="bi bi-people"></i>
+                        <span>Collaborative Team</span>
+                    </div>
+                    <div class="highlight-item">
+                        <i class="bi bi-heart-pulse"></i>
+                        <span>Healthcare Innovation</span>
+                    </div>
+                </div>
+            </div>
+
+            <div class="about-visual">
+                <div class="about-icon">
+                    <i class="bi bi-heart-pulse-fill"></i>
+                </div>
+                <h3>Technology Meets Healthcare</h3>
+                <p>Smart assistance. Simple experience. Better accessibility.</p>
+            </div>
+        </div>
+
+        <!-- Team Heading -->
+        <div class="team-heading">
+            <span class="about-tag">OUR TEAM</span>
+            <h3>Meet Our Team Members</h3>
+            <p>Four minds, one vision — creating a smarter healthcare experience.</p>
+        </div>
+
+        <!-- Team Cards -->
+        <div class="team-grid">
+
+            <div class="team-card">
+                <div class="team-image">
+                    <img src="{{ url_for('static', filename='images/Sudipta.jpeg') }}"
+                         alt="Team Member 1">
+                </div>
+                <h4>Sudipta Jana</h4>
+                <span class="team-role">Project Lead & Backend Developer</span>
+                <p>Responsible for project coordination and backend development.</p>
+            </div>
+
+            <div class="team-card">
+                <div class="team-image">
+                    <img src="{{ url_for('static', filename='images/shyam.jpeg') }}"
+                         alt="Team Member 2">
+                </div>
+                <h4>Shyam Sundar Pal</h4>
+                <span class="team-role">Frontend Developer</span>
+                <p>Focused on interface design and responsive user experience.</p>
+            </div>
+
+            <div class="team-card">
+                <div class="team-image">
+                    <img src="{{ url_for('static', filename='images/sujan.jpeg') }}"
+                         alt="Team Member 3">
+                </div>
+                <h4>Sujan Pradhan</h4>
+                <span class="team-role">AI & ML Developer</span>
+                <p>Contributes to AI integration and intelligent application features.</p>
+            </div>
+
+            <div class="team-card">
+                <div class="team-image">
+                    <img src="{{ url_for('static', filename='images/sujay.jpeg') }}"
+                         alt="Team Member 4">
+                </div>
+                <h4>Sujay Patra</h4>
+                <span class="team-role">Database & Testing</span>
+                <p>Works on data management, application testing, and quality.</p>
+            </div>
+
+        </div>
+    </div>
+</section>
 
 <section class="cta-section py-5">
 
@@ -959,7 +1124,7 @@ and chat with the AI assistant.
             PREMIUM FAQ
 ======================================= -->
 
-<section class="faq-section py-5">
+<section class="faq-section py-5" id="faq-section">
 
     <div class="container">
 
@@ -997,7 +1162,7 @@ and chat with the AI assistant.
 
                         <i class="bi bi-heart-pulse me-3 text-primary"></i>
 
-                        Can MediAssist AI replace a doctor?
+                        Can HelpLine24/7 replace a doctor?
 
                     </button>
 
@@ -1009,7 +1174,7 @@ and chat with the AI assistant.
 
                     <div class="accordion-body">
 
-                        MediAssist AI provides intelligent health insights,
+                        HelpLine24/7 provides intelligent health insights,
                         disease prediction, and educational guidance. It is
                         designed to assist users—not replace licensed medical
                         professionals. Always consult a qualified doctor for
@@ -1147,7 +1312,7 @@ and chat with the AI assistant.
 
                     <div class="accordion-body">
 
-                        Not at all. MediAssist AI is designed for everyone,
+                        Not at all. HelpLine24/7 is designed for everyone,
                         offering an intuitive interface that guides you through
                         each step of the analysis process.
 
@@ -1182,13 +1347,13 @@ and chat with the AI assistant.
 
                     <i class="bi bi-heart-pulse-fill text-primary"></i>
 
-                    MediAssist AI
+                    HelpLine24/7
 
                 </h3>
 
                 <p>
 
-                    MediAssist AI is an intelligent healthcare platform that
+                    HelpLine24/7 is an intelligent healthcare platform that
                     helps users understand possible health conditions through
                     symptom analysis, medical report interpretation, medical
                     image analysis, and an AI-powered healthcare assistant.
@@ -1240,7 +1405,7 @@ and chat with the AI assistant.
 
                     <i class="bi bi-telephone"></i>
 
-                    +91 XXXXX XXXXX
+                    +91 84366 85689
 
                 </p>
 
@@ -1268,31 +1433,31 @@ and chat with the AI assistant.
                 <ul class="list-unstyled">
 
                     <li>
-                        <a href="#">
+                        <a href="#features">
                             Symptom Prediction
                         </a>
                     </li>
 
                     <li>
-                        <a href="#">
+                        <a href="#features">
                             Medical Report Analysis
                         </a>
                     </li>
 
                     <li>
-                        <a href="#">
+                        <a href="#features">
                             Medical Image AI
                         </a>
                     </li>
 
                     <li>
-                        <a href="#">
+                        <a href="#features">
                             AI Health Chatbot
                         </a>
                     </li>
 
                     <li>
-                        <a href="#">
+                        <a href="#features">
                             Health Risk Assessment
                         </a>
                     </li>
@@ -1333,7 +1498,7 @@ and chat with the AI assistant.
                     </li>
 
                     <li>
-                        <a href="#">
+                        <a href="#faq-section">
                             FAQs
                         </a>
                     </li>
@@ -1394,7 +1559,7 @@ and chat with the AI assistant.
 
                 <small>
 
-                    © 2026 MediAssist AI. All Rights Reserved.
+                    © 2026 HelpLine24/7. All Rights Reserved.
 
                     |
                     Terms of Service
@@ -1415,7 +1580,7 @@ and chat with the AI assistant.
 
                 <small>
 
-                    Built with ❤️ using Flask • Python • Hugging Face • AI
+                    Built by ❤️ Sudipta Jana, Sujay Patra, Shyam Sundar Pal, Sujan Pradhan
 
                 </small>
 
@@ -1427,7 +1592,7 @@ and chat with the AI assistant.
 
             <strong>Medical Disclaimer:</strong>
 
-            MediAssist AI provides AI-assisted health information for educational
+            HelpLine24/7 provides AI-assisted health information for educational
             and informational purposes only. Predictions generated by the system
             should not be considered a medical diagnosis or a substitute for
             consultation with a qualified healthcare professional. Always seek
