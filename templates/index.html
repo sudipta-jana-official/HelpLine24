@@ -1,0 +1,1449 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>MediAssist AI | Smart Disease Prediction System</title>
+
+    <!-- Bootstrap & Icons CSS -->
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.min.css" rel="stylesheet">
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.3/font/bootstrap-icons.css" rel="stylesheet">
+
+    <!-- External Custom CSS -->
+    <link rel="stylesheet" href="{{ url_for('static', filename='css/index.css') }}">
+</head>
+<body>
+
+<!-- ==========================================
+                HERO SECTION
+=========================================== -->
+
+<section class="hero">
+
+    <!-- Background Overlay -->
+
+    <div class="hero-overlay"></div>
+
+    <div class="container">
+
+        <div class="row align-items-center min-vh-100">
+
+            <!-- LEFT CONTENT -->
+
+            <div class="col-lg-6">
+
+                <span class="hero-badge">
+
+                    <i class="bi bi-stars"></i>
+
+                    AI Powered Healthcare Platform
+
+                </span>
+
+                <h1 class="hero-title">
+
+                    Smart Disease Prediction
+
+                    <span>
+
+                        Powered by Artificial Intelligence
+
+                    </span>
+
+                </h1>
+
+                <p class="hero-text">
+
+                    Analyze symptoms, medical reports and medical images using
+                    advanced AI models. Receive personalized disease prediction,
+                    health insights and 24×7 AI healthcare assistance from one
+                    intelligent platform.
+
+                </p>
+
+                <div class="hero-buttons mt-5">
+
+                    <a href="{{ url_for('auth') }}" class="btn btn-primary btn-lg">
+
+                        Get Started
+
+                    </a>
+
+                    <a href="#features" class="btn btn-light btn-lg">
+
+                        Explore Features
+
+                    </a>
+
+                </div>
+
+                <!-- STATS -->
+
+                <div class="hero-stats mt-5">
+
+                    <div>
+
+                        <h2>50+</h2>
+
+                        <span>Diseases</span>
+
+                    </div>
+
+                    <div>
+
+                        <h2>95%</h2>
+
+                        <span>AI Accuracy</span>
+
+                    </div>
+
+                    <div>
+
+                        <h2>24×7</h2>
+
+                        <span>AI Support</span>
+
+                    </div>
+
+                </div>
+
+            </div>
+
+            <!-- RIGHT -->
+
+            <div class="col-lg-6">
+
+                <div class="hero-dashboard">
+
+                    <!-- Main Image -->
+
+                    <img src="https://images.unsplash.com/photo-1576091160550-2173dba999ef?w=1200"
+                         class="dashboard-img">
+
+                    <!-- Floating Card -->
+
+                    <div class="floating-card card1">
+
+                        <i class="bi bi-heart-pulse-fill text-danger"></i>
+
+                        <div>
+
+                            <h6>
+
+                                AI Prediction
+
+                            </h6>
+
+                            <small>
+
+                                95% Confidence
+
+                            </small>
+
+                        </div>
+
+                    </div>
+
+                    <div class="floating-card card2">
+
+                        <i class="bi bi-file-earmark-medical text-primary"></i>
+
+                        <div>
+
+                            <h6>
+
+                                Medical Report
+
+                            </h6>
+
+                            <small>
+
+                                Successfully Analysed
+
+                            </small>
+
+                        </div>
+
+                    </div>
+
+                    <div class="floating-card card3">
+
+                        <i class="bi bi-activity text-success"></i>
+
+                        <div>
+
+                            <h6>
+
+                                Health Score
+
+                            </h6>
+
+                            <small>
+
+                                Excellent
+
+                            </small>
+
+                        </div>
+
+                    </div>
+
+                </div>
+
+            </div>
+
+        </div>
+
+    </div>
+
+</section>
+
+<!-- ===========================================
+        AI FEATURE WORKFLOW
+=========================================== -->
+
+<section class="feature-workflow py-5" id="features">
+
+    <div class="container">
+
+        <div class="text-center mb-5">
+
+            <span class="badge bg-primary px-4 py-2 rounded-pill">
+                AI Healthcare Platform
+            </span>
+
+            <h2 class="display-4 fw-bold mt-4">
+                One Platform. Multiple AI Capabilities.
+            </h2>
+
+            <p class="lead text-muted mx-auto" style="max-width:750px;">
+
+                Every uploaded symptom, report and medical image follows an
+                intelligent AI pipeline to provide personalized healthcare
+                insights with maximum accuracy.
+
+            </p>
+
+        </div>
+
+        <div class="workflow-wrapper">
+
+            <!-- AI Flow Line -->
+
+            <div class="flow-line">
+
+                <span class="dot dot1"></span>
+                <span class="dot dot2"></span>
+                <span class="dot dot3"></span>
+                <span class="dot dot4"></span>
+                <span class="dot dot5"></span>
+
+            </div>
+
+            <div class="row">
+
+                <!-- LEFT COLUMN -->
+
+                <div class="col-lg-6">
+
+                    <!-- Feature 1 -->
+
+                    <div class="workflow-card mb-5">
+
+                        <img src="https://images.unsplash.com/photo-1584515933487-779824d29309?w=900"
+                             class="img-fluid rounded-4">
+
+                        <div class="card-content">
+
+                            <span class="step-number">01</span>
+
+                            <h3>Symptom Analysis</h3>
+
+                            <p>
+
+                                Simply describe your symptoms in natural
+                                language. Our AI understands clinical
+                                terminology, evaluates disease probability,
+                                identifies possible health risks and
+                                recommends the next steps.
+
+                            </p>
+
+                            <ul>
+
+                                <li>✔ Multiple disease prediction</li>
+
+                                <li>✔ Symptom severity analysis</li>
+
+                                <li>✔ Personalized health suggestions</li>
+
+                                <li>✔ AI confidence score</li>
+
+                            </ul>
+
+                        </div>
+
+                    </div>
+
+                    <!-- Feature 3 -->
+
+                    <div class="workflow-card mb-5">
+
+                        <img src="https://images.unsplash.com/photo-1581595219315-a187dd40c322?w=900"
+                             class="img-fluid rounded-4">
+
+                        <div class="card-content">
+
+                            <span class="step-number">03</span>
+
+                            <h3>Medical Image AI</h3>
+
+                            <p>
+
+                                Upload X-rays, MRI scans, CT scans or skin
+                                disease photographs. Advanced Computer Vision
+                                models detect abnormalities with visual
+                                explanations.
+
+                            </p>
+
+                            <ul>
+
+                                <li>✔ Skin Disease Detection</li>
+
+                                <li>✔ Chest X-ray Analysis</li>
+
+                                <li>✔ MRI Interpretation</li>
+
+                                <li>✔ Image Heatmap</li>
+
+                            </ul>
+
+                        </div>
+
+                    </div>
+
+                    <!-- Feature 5 -->
+
+                    <div class="workflow-card">
+
+                        <img src="https://images.unsplash.com/photo-1551288049-bebda4e38f71?w=900"
+                             class="img-fluid rounded-4">
+
+                        <div class="card-content">
+
+                            <span class="step-number">05</span>
+
+                            <h3>Health Analytics</h3>
+
+                            <p>
+
+                                Track prediction history, disease probability,
+                                recovery trends and overall health score using
+                                interactive visual dashboards.
+
+                            </p>
+
+                            <ul>
+
+                                <li>✔ Health Score</li>
+
+                                <li>✔ Disease Timeline</li>
+
+                                <li>✔ Smart Charts</li>
+
+                                <li>✔ Prediction History</li>
+
+                            </ul>
+
+                        </div>
+
+                    </div>
+
+                </div>
+
+                <!-- RIGHT COLUMN -->
+
+                <div class="col-lg-6">
+
+                    <div class="right-column">
+
+                        <!-- Feature 2 -->
+
+                        <div class="workflow-card mb-5">
+
+                            <img src="https://images.unsplash.com/photo-1576091160399-112ba8d25d1d?w=900"
+                                 class="img-fluid rounded-4">
+
+                            <div class="card-content">
+
+                                <span class="step-number green">
+                                    02
+                                </span>
+
+                                <h3>Medical Report Analysis</h3>
+
+                                <p>
+
+                                    Upload blood reports, prescriptions,
+                                    pathology reports and laboratory PDFs.
+                                    OCR and LLM models automatically summarize
+                                    every important medical observation.
+
+                                </p>
+
+                                <ul>
+
+                                    <li>✔ OCR Extraction</li>
+
+                                    <li>✔ Blood Report AI</li>
+
+                                    <li>✔ PDF Understanding</li>
+
+                                    <li>✔ Smart Summary</li>
+
+                                </ul>
+
+                            </div>
+
+                        </div>
+
+                        <!-- Feature 4 -->
+
+                        <div class="workflow-card mb-5">
+
+                            <img src="https://images.unsplash.com/photo-1531746790731-6c087fecd65a?w=900"
+                                 class="img-fluid rounded-4">
+
+                            <div class="card-content">
+
+                                <span class="step-number orange">
+                                    04
+                                </span>
+
+                                <h3>24×7 AI Health Assistant</h3>
+
+                                <p>
+
+                                    Chat with an intelligent healthcare
+                                    assistant anytime. Ask medical questions,
+                                    understand prescriptions and receive
+                                    trusted wellness guidance.
+
+                                </p>
+
+                                <ul>
+
+                                    <li>✔ Instant Medical Answers</li>
+
+                                    <li>✔ Health Education</li>
+
+                                    <li>✔ Lifestyle Guidance</li>
+
+                                    <li>✔ Follow-up Support</li>
+
+                                </ul>
+
+                            </div>
+
+                        </div>
+
+                        <!-- Feature 6 -->
+
+                        <div class="workflow-card">
+
+                            <img src="https://images.unsplash.com/photo-1559757175-5700dde675bc?w=900"
+                                 class="img-fluid rounded-4">
+
+                            <div class="card-content">
+
+                                <span class="step-number dark">
+                                    06
+                                </span>
+
+                                <h3>Privacy & Security</h3>
+
+                                <p>
+
+                                    Every report, image and prediction is
+                                    protected through secure authentication,
+                                    encrypted storage and privacy-first
+                                    architecture.
+
+                                </p>
+
+                                <ul>
+
+                                    <li>✔ Secure Login</li>
+
+                                    <li>✔ Encrypted Storage</li>
+
+                                    <li>✔ Private Reports</li>
+
+                                    <li>✔ Safe AI Processing</li>
+
+                                </ul>
+
+                            </div>
+
+                        </div>
+
+                    </div>
+
+                </div>
+
+            </div>
+
+        </div>
+
+    </div>
+
+</section>
+
+
+
+
+<!-- ======================================
+        WHY MEDIASSIST AI
+======================================= -->
+
+<section class="py-5 bg-light">
+
+<div class="container">
+
+<div class="text-center mb-5">
+
+<h2 class="fw-bold">
+
+AI Healthcare for Everyone
+
+</h2>
+
+<p class="text-muted">
+
+Making preliminary healthcare guidance faster, smarter and more accessible.
+
+</p>
+
+</div>
+
+<div class="row align-items-center">
+
+<div class="col-lg-6">
+
+<img
+src="https://images.unsplash.com/photo-1576091160550-2173dba999ef?w=900"
+class="img-fluid rounded-4 shadow">
+
+</div>
+
+<div class="col-lg-6">
+
+<h3 class="fw-bold mb-4">
+
+Get Instant AI-Assisted Health Insights
+
+</h3>
+
+<p>
+
+MediAssist AI combines advanced Artificial Intelligence,
+Natural Language Processing, Medical Image Analysis and
+Clinical Report Understanding to assist users in
+identifying possible health conditions.
+
+</p>
+
+<p>
+
+Instead of searching random websites,
+users receive structured health insights,
+personalized recommendations,
+risk assessment,
+and an AI-powered healthcare assistant
+available 24/7.
+
+</p>
+
+<div class="row mt-4">
+
+<div class="col-6 mb-3">
+
+<div class="p-3 rounded bg-white shadow-sm">
+
+<h4 class="text-primary">
+
+50+
+
+</h4>
+
+Diseases Supported
+
+</div>
+
+</div>
+
+<div class="col-6 mb-3">
+
+<div class="p-3 rounded bg-white shadow-sm">
+
+<h4 class="text-success">
+
+95%
+
+</h4>
+
+Prediction Accuracy
+
+</div>
+
+</div>
+
+<div class="col-6">
+
+<div class="p-3 rounded bg-white shadow-sm">
+
+<h4 class="text-warning">
+
+24/7
+
+</h4>
+
+AI Assistant
+
+</div>
+
+</div>
+
+<div class="col-6">
+
+<div class="p-3 rounded bg-white shadow-sm">
+
+<h4 class="text-danger">
+
+100%
+
+</h4>
+
+Digital Healthcare
+
+</div>
+
+</div>
+
+</div>
+
+</div>
+
+</div>
+
+</div>
+
+</section>
+
+
+
+
+
+<!-- ======================================
+        HOW IT WORKS
+======================================= -->
+
+<section class="py-5">
+
+<div class="container">
+
+<div class="text-center mb-5">
+
+<h2 class="fw-bold">
+
+How MediAssist AI Works
+
+</h2>
+
+<p class="text-muted">
+
+A simple and secure AI-powered healthcare workflow.
+
+</p>
+
+</div>
+
+<div class="row g-4">
+
+<div class="col-lg-3">
+
+<div class="card border-0 shadow h-100 text-center p-4">
+
+<div class="display-5 text-primary">
+
+<i class="bi bi-person-vcard"></i>
+
+</div>
+
+<h4 class="mt-3">
+
+Create Your Profile
+
+</h4>
+
+<p>
+
+Register securely and maintain
+your personalized health profile
+for more accurate predictions.
+
+</p>
+
+</div>
+
+</div>
+
+<div class="col-lg-3">
+
+<div class="card border-0 shadow h-100 text-center p-4">
+
+<div class="display-5 text-success">
+
+<i class="bi bi-file-earmark-medical"></i>
+
+</div>
+
+<h4 class="mt-3">
+
+Upload Health Data
+
+</h4>
+
+<p>
+
+Provide symptoms,
+medical reports,
+or medical images
+for intelligent analysis.
+
+</p>
+
+</div>
+
+</div>
+
+<div class="col-lg-3">
+
+<div class="card border-0 shadow h-100 text-center p-4">
+
+<div class="display-5 text-warning">
+
+<i class="bi bi-cpu"></i>
+
+</div>
+
+<h4 class="mt-3">
+
+AI Analysis
+
+</h4>
+
+<p>
+
+Multiple AI models evaluate
+your information and estimate
+possible medical conditions.
+
+</p>
+
+</div>
+
+</div>
+
+<div class="col-lg-3">
+
+<div class="card border-0 shadow h-100 text-center p-4">
+
+<div class="display-5 text-danger">
+
+<i class="bi bi-heart-pulse"></i>
+
+</div>
+
+<h4 class="mt-3">
+
+Receive Insights
+
+</h4>
+
+<p>
+
+View disease predictions,
+risk levels,
+recommendations,
+and chat with the AI assistant.
+
+</p>
+
+</div>
+
+</div>
+
+</div>
+
+</div>
+
+</section>
+
+
+
+<!-- ==========================================
+            FINAL CALL TO ACTION
+=========================================== -->
+
+<section class="cta-section py-5">
+
+    <div class="container">
+
+        <div class="cta-card">
+
+            <!-- Background Shapes -->
+
+            <div class="shape shape1"></div>
+            <div class="shape shape2"></div>
+
+            <div class="row align-items-center">
+
+                <!-- LEFT -->
+
+                <div class="col-lg-7">
+
+                    <span class="cta-badge">
+
+                        <i class="bi bi-stars"></i>
+
+                        AI Healthcare Platform
+
+                    </span>
+
+                    <h2>
+
+                        Take the First Step Towards
+
+                        <span>
+
+                            Smarter Healthcare
+
+                        </span>
+
+                    </h2>
+
+                    <p>
+
+                        Join thousands of users exploring AI-assisted
+                        healthcare. Upload your symptoms, medical reports,
+                        or diagnostic images and receive intelligent health
+                        insights, risk assessment, and personalized guidance
+                        in just a few clicks.
+
+                    </p>
+
+                    <div class="cta-buttons mt-4">
+
+                        <a href="{{ url_for('auth') }}"
+                           class="btn btn-primary btn-lg">
+
+                            <i class="bi bi-box-arrow-in-right"></i>
+
+                            Get Started
+
+                        </a>
+
+                        <a href="#features"
+                           class="btn btn-outline-light btn-lg">
+
+                            <i class="bi bi-play-circle"></i>
+
+                            Explore Features
+
+                        </a>
+
+                    </div>
+
+                </div>
+
+                <!-- RIGHT -->
+
+                <div class="col-lg-5">
+
+                    <div class="cta-panel">
+
+                        <div class="status-card">
+
+                            <i class="bi bi-cpu-fill"></i>
+
+                            <div>
+
+                                <h5>
+
+                                    AI Analysis Ready
+
+                                </h5>
+
+                                <small>
+
+                                    Symptoms • Reports • Images
+
+                                </small>
+
+                            </div>
+
+                        </div>
+
+                        <div class="status-card">
+
+                            <i class="bi bi-shield-check"></i>
+
+                            <div>
+
+                                <h5>
+
+                                    Secure Platform
+
+                                </h5>
+
+                                <small>
+
+                                    Protected Medical Records
+
+                                </small>
+
+                            </div>
+
+                        </div>
+
+                        <div class="status-card">
+
+                            <i class="bi bi-chat-heart-fill"></i>
+
+                            <div>
+
+                                <h5>
+
+                                    24×7 AI Assistant
+
+                                </h5>
+
+                                <small>
+
+                                    Always Available
+
+                                </small>
+
+                            </div>
+
+                        </div>
+
+                    </div>
+
+                </div>
+
+            </div>
+
+        </div>
+
+    </div>
+
+</section>
+
+
+
+<!-- ======================================
+            PREMIUM FAQ
+======================================= -->
+
+<section class="faq-section py-5">
+
+    <div class="container">
+
+        <div class="text-center mb-5">
+
+            <span class="faq-badge">
+                <i class="bi bi-question-circle-fill"></i>
+                Frequently Asked Questions
+            </span>
+
+            <h2 class="display-5 fw-bold mt-4">
+                Have Questions?
+                <span class="text-primary">We've Got Answers.</span>
+            </h2>
+
+            <p class="text-muted mx-auto" style="max-width:700px;">
+                Everything you need to know about MediAssist AI before starting
+                your AI-powered healthcare journey.
+            </p>
+
+        </div>
+
+        <div class="accordion custom-faq" id="faqAccordion">
+
+            <!-- FAQ 1 -->
+
+            <div class="accordion-item">
+
+                <h2 class="accordion-header">
+
+                    <button class="accordion-button"
+                        type="button"
+                        data-bs-toggle="collapse"
+                        data-bs-target="#faq1">
+
+                        <i class="bi bi-heart-pulse me-3 text-primary"></i>
+
+                        Can MediAssist AI replace a doctor?
+
+                    </button>
+
+                </h2>
+
+                <div id="faq1"
+                    class="accordion-collapse collapse show"
+                    data-bs-parent="#faqAccordion">
+
+                    <div class="accordion-body">
+
+                        MediAssist AI provides intelligent health insights,
+                        disease prediction, and educational guidance. It is
+                        designed to assist users—not replace licensed medical
+                        professionals. Always consult a qualified doctor for
+                        diagnosis and treatment decisions.
+
+                    </div>
+
+                </div>
+
+            </div>
+
+            <!-- FAQ 2 -->
+
+            <div class="accordion-item">
+
+                <h2 class="accordion-header">
+
+                    <button class="accordion-button collapsed"
+                        data-bs-toggle="collapse"
+                        data-bs-target="#faq2">
+
+                        <i class="bi bi-file-earmark-medical me-3 text-success"></i>
+
+                        What files can I upload?
+
+                    </button>
+
+                </h2>
+
+                <div id="faq2"
+                    class="accordion-collapse collapse"
+                    data-bs-parent="#faqAccordion">
+
+                    <div class="accordion-body">
+
+                        Upload medical reports (PDF), blood reports,
+                        prescriptions, X-rays, MRI scans, CT scans, skin
+                        disease images, or simply describe your symptoms.
+
+                    </div>
+
+                </div>
+
+            </div>
+
+            <!-- FAQ 3 -->
+
+            <div class="accordion-item">
+
+                <h2 class="accordion-header">
+
+                    <button class="accordion-button collapsed"
+                        data-bs-toggle="collapse"
+                        data-bs-target="#faq3">
+
+                        <i class="bi bi-shield-check me-3 text-info"></i>
+
+                        Is my medical information secure?
+
+                    </button>
+
+                </h2>
+
+                <div id="faq3"
+                    class="accordion-collapse collapse"
+                    data-bs-parent="#faqAccordion">
+
+                    <div class="accordion-body">
+
+                        Yes. Your uploaded information is processed securely,
+                        protected with encrypted storage, and handled according
+                        to privacy-focused design principles.
+
+                    </div>
+
+                </div>
+
+            </div>
+
+            <!-- FAQ 4 -->
+
+            <div class="accordion-item">
+
+                <h2 class="accordion-header">
+
+                    <button class="accordion-button collapsed"
+                        data-bs-toggle="collapse"
+                        data-bs-target="#faq4">
+
+                        <i class="bi bi-cpu-fill me-3 text-warning"></i>
+
+                        Which diseases can be analyzed?
+
+                    </button>
+
+                </h2>
+
+                <div id="faq4"
+                    class="accordion-collapse collapse"
+                    data-bs-parent="#faqAccordion">
+
+                    <div class="accordion-body">
+
+                        The platform supports AI-assisted prediction using
+                        symptoms, medical reports, and diagnostic images across
+                        multiple disease categories.
+
+                    </div>
+
+                </div>
+
+            </div>
+
+            <!-- FAQ 5 -->
+
+            <div class="accordion-item">
+
+                <h2 class="accordion-header">
+
+                    <button class="accordion-button collapsed"
+                        data-bs-toggle="collapse"
+                        data-bs-target="#faq5">
+
+                        <i class="bi bi-person-check me-3 text-danger"></i>
+
+                        Do I need medical knowledge?
+
+                    </button>
+
+                </h2>
+
+                <div id="faq5"
+                    class="accordion-collapse collapse"
+                    data-bs-parent="#faqAccordion">
+
+                    <div class="accordion-body">
+
+                        Not at all. MediAssist AI is designed for everyone,
+                        offering an intuitive interface that guides you through
+                        each step of the analysis process.
+
+                    </div>
+
+                </div>
+
+            </div>
+
+        </div>
+
+    </div>
+
+</section>
+
+
+<!-- ==========================
+        FOOTER
+=========================== -->
+
+<footer class="footer pt-5 pb-3">
+
+    <div class="container">
+
+        <div class="row gy-5">
+
+            <!-- Company -->
+
+            <div class="col-lg-4 col-md-6">
+
+                <h3 class="fw-bold mb-4">
+
+                    <i class="bi bi-heart-pulse-fill text-primary"></i>
+
+                    MediAssist AI
+
+                </h3>
+
+                <p>
+
+                    MediAssist AI is an intelligent healthcare platform that
+                    helps users understand possible health conditions through
+                    symptom analysis, medical report interpretation, medical
+                    image analysis, and an AI-powered healthcare assistant.
+
+                </p>
+
+                <div class="d-flex gap-3 mt-4">
+
+                    <a href="#" class="social-icon">
+                        <i class="bi bi-facebook"></i>
+                    </a>
+
+                    <a href="#" class="social-icon">
+                        <i class="bi bi-instagram"></i>
+                    </a>
+
+                    <a href="#" class="social-icon">
+                        <i class="bi bi-linkedin"></i>
+                    </a>
+
+                    <a href="#" class="social-icon">
+                        <i class="bi bi-github"></i>
+                    </a>
+
+                </div>
+
+            </div>
+
+
+            <!-- Contact -->
+
+            <div class="col-lg-2 col-md-6">
+
+                <h5 class="mb-4">
+
+                    Contact
+
+                </h5>
+
+                <p>
+
+                    <i class="bi bi-envelope"></i>
+
+                    support@mediassistai.com
+
+                </p>
+
+                <p>
+
+                    <i class="bi bi-telephone"></i>
+
+                    +91 XXXXX XXXXX
+
+                </p>
+
+                <p>
+
+                    <i class="bi bi-geo-alt"></i>
+
+                    India
+
+                </p>
+
+            </div>
+
+
+            <!-- Features -->
+
+            <div class="col-lg-2 col-md-6">
+
+                <h5 class="mb-4">
+
+                    Features
+
+                </h5>
+
+                <ul class="list-unstyled">
+
+                    <li>
+                        <a href="#">
+                            Symptom Prediction
+                        </a>
+                    </li>
+
+                    <li>
+                        <a href="#">
+                            Medical Report Analysis
+                        </a>
+                    </li>
+
+                    <li>
+                        <a href="#">
+                            Medical Image AI
+                        </a>
+                    </li>
+
+                    <li>
+                        <a href="#">
+                            AI Health Chatbot
+                        </a>
+                    </li>
+
+                    <li>
+                        <a href="#">
+                            Health Risk Assessment
+                        </a>
+                    </li>
+
+                </ul>
+
+            </div>
+
+
+            <!-- Resources -->
+
+            <div class="col-lg-2 col-md-6">
+
+                <h5 class="mb-4">
+
+                    Resources
+
+                </h5>
+
+                <ul class="list-unstyled">
+
+                    <li>
+                        <a href="#about">
+                            About Us
+                        </a>
+                    </li>
+
+                    <li>
+                        <a href="#">
+                            AI Models
+                        </a>
+                    </li>
+
+                    <li>
+                        <a href="#">
+                            Documentation
+                        </a>
+                    </li>
+
+                    <li>
+                        <a href="#">
+                            FAQs
+                        </a>
+                    </li>
+
+                    <li>
+                        <a href="#">
+                            Privacy Policy
+                        </a>
+                    </li>
+
+                </ul>
+
+            </div>
+
+
+            <!-- Newsletter -->
+
+            <div class="col-lg-2 col-md-12">
+
+                <h5 class="mb-4">
+
+                    Stay Updated
+
+                </h5>
+
+                <p>
+
+                    Receive updates about new AI models,
+                    healthcare features and platform improvements.
+
+                </p>
+
+                <div class="input-group">
+
+                    <input
+                    type="email"
+                    class="form-control"
+                    placeholder="Email">
+
+                    <button
+                    class="btn btn-primary">
+
+                        Join
+
+                    </button>
+
+                </div>
+
+            </div>
+
+        </div>
+
+        <hr class="my-5">
+
+        <div class="row align-items-center">
+
+            <div class="col-md-7">
+
+                <small>
+
+                    © 2026 MediAssist AI. All Rights Reserved.
+
+                    |
+                    Terms of Service
+
+                    |
+
+                    Privacy Policy
+
+                    |
+
+                    Cookie Policy
+
+                </small>
+
+            </div>
+
+            <div class="col-md-5 text-md-end">
+
+                <small>
+
+                    Built with ❤️ using Flask • Python • Hugging Face • AI
+
+                </small>
+
+            </div>
+
+        </div>
+
+        <div class="alert alert-light mt-4 mb-0">
+
+            <strong>Medical Disclaimer:</strong>
+
+            MediAssist AI provides AI-assisted health information for educational
+            and informational purposes only. Predictions generated by the system
+            should not be considered a medical diagnosis or a substitute for
+            consultation with a qualified healthcare professional. Always seek
+            advice from a licensed medical practitioner for diagnosis, treatment,
+            or emergency care.
+
+        </div>
+
+    </div>
+
+</footer>
+
+
+<!-- Bootstrap JS -->
+<script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/js/bootstrap.bundle.min.js"></script>
+
+    <!-- Your Custom JS -->
+    <script src="{{ url_for('static', filename='js/index.js') }}"></script>
+</body>
+</html>

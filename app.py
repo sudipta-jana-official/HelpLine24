@@ -1,0 +1,606 @@
+import os
+import sqlite3
+import json
+import re
+import requests
+import logging
+from functools import wraps
+from pathlib import Path
+
+from flask import Flask, render_template, request, redirect, url_for, flash, session, g, jsonify
+from werkzeug.security import generate_password_hash, check_password_hash
+
+logging.basicConfig(level=logging.INFO)
+logger = logging.getLogger("mediassist")
+
+BASE_DIR = Path(__file__).resolve().parent
+DATABASE = Path(os.environ.get("DATABASE_PATH", str(BASE_DIR / "mediassist.db"))).expanduser()
+
+app = Flask(__name__)
+app.config["SECRET_KEY"] = os.environ.get("SECRET_KEY", "change-this-dev-secret-before-deployment")
+if os.environ.get("RENDER") and app.config["SECRET_KEY"] == "change-this-dev-secret-before-deployment":
+    raise RuntimeError("Set a strong SECRET_KEY in the Render environment before deployment.")
+app.config["SESSION_COOKIE_SECURE"] = bool(os.environ.get("RENDER"))
+app.config["SESSION_COOKIE_HTTPONLY"] = True
+app.config["SESSION_COOKIE_SAMESITE"] = "Lax"
+app.config["MAX_CONTENT_LENGTH"] = 8 * 1024 * 1024
+GEMINI_API_KEY = os.environ.get("GOOGLE_API_KEY", "").strip()
+GEMINI_MODEL = os.environ.get("GEMINI_MODEL", "gemini-3.5-flash-lite").strip()
+GEMINI_API_BASE = "https://generativelanguage.googleapis.com/v1beta/models"
+
+CANDIDATE_CONDITIONS = [
+    "common cold", "influenza (flu)", "COVID-19", "allergic rhinitis",
+    "migraine", "gastroenteritis", "asthma-related symptoms", "acid reflux",
+    "sinusitis", "anemia-related symptoms", "urinary tract infection",
+    "skin irritation", "a condition requiring urgent medical assessment"
+]
+
+
+def get_db():
+    if "db" not in g:
+        g.db = sqlite3.connect(DATABASE)
+        g.db.row_factory = sqlite3.Row
+    return g.db
+
+
+@app.teardown_appcontext
+def close_db(_error=None):
+    db = g.pop("db", None)
+    if db is not None:
+        db.close()
+
+
+def init_db():
+    DATABASE.parent.mkdir(parents=True, exist_ok=True)
+    with sqlite3.connect(DATABASE) as db:
+        db.execute("""
+            CREATE TABLE IF NOT EXISTS users (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                name TEXT NOT NULL,
+                email TEXT NOT NULL UNIQUE COLLATE NOCASE,
+                password_hash TEXT NOT NULL,
+                created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+            )
+        """)
+        # Safe migrations for profile fields on existing local databases.
+        existing = {row[1] for row in db.execute("PRAGMA table_info(users)").fetchall()}
+        for column, definition in [
+            ("phone", "TEXT DEFAULT ''"), ("date_of_birth", "TEXT DEFAULT ''"),
+            ("gender", "TEXT DEFAULT ''"), ("allergies", "TEXT DEFAULT ''"),
+            ("emergency_contact", "TEXT DEFAULT ''")
+        ]:
+            if column not in existing:
+                db.execute(f"ALTER TABLE users ADD COLUMN {column} {definition}")
+        db.execute("""
+            CREATE TABLE IF NOT EXISTS analysis_history (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                user_id INTEGER NOT NULL,
+                kind TEXT NOT NULL,
+                summary TEXT NOT NULL,
+                status TEXT NOT NULL DEFAULT 'Completed',
+                created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+                FOREIGN KEY(user_id) REFERENCES users(id)
+            )
+        """)
+        db.commit()
+
+
+def login_required(view):
+    @wraps(view)
+    def wrapped(*args, **kwargs):
+        if not session.get("user_id"):
+            flash("Please log in to continue.", "warning")
+            return redirect(url_for("auth"))
+        return view(*args, **kwargs)
+    return wrapped
+
+
+@app.route("/")
+def home():
+    return render_template("index.html")
+
+
+@app.route("/auth")
+def auth():
+    if session.get("user_id"):
+        return redirect(url_for("dashboard"))
+    return render_template("auth.html")
+
+
+@app.route("/signup", methods=["POST"])
+def signup():
+    name = request.form.get("name", "").strip()
+    email = request.form.get("email", "").strip().lower()
+    password = request.form.get("password", "")
+    confirm_password = request.form.get("confirm_password", "")
+
+    if not name or not email or not password or not confirm_password:
+        flash("Please complete every field.", "danger")
+        return redirect(url_for("auth") + "#signup")
+
+    if len(name) > 100 or len(email) > 254:
+        flash("Please check the name and email length.", "danger")
+        return redirect(url_for("auth") + "#signup")
+
+    if len(password) < 8:
+        flash("Use a password with at least 8 characters.", "danger")
+        return redirect(url_for("auth") + "#signup")
+
+    if password != confirm_password:
+        flash("Passwords do not match.", "danger")
+        return redirect(url_for("auth") + "#signup")
+
+    db = get_db()
+    try:
+        cursor = db.execute(
+            "INSERT INTO users (name, email, password_hash) VALUES (?, ?, ?)",
+            (name, email, generate_password_hash(password))
+        )
+        db.commit()
+    except sqlite3.IntegrityError:
+        flash("An account with that email already exists. Please log in.", "warning")
+        return redirect(url_for("auth") + "#login")
+
+    session.clear()
+    session["user_id"] = cursor.lastrowid
+    session["user_name"] = name
+    flash("Your account has been created successfully.", "success")
+    return redirect(url_for("dashboard"))
+
+
+@app.route("/login", methods=["POST"])
+def login():
+    email = request.form.get("email", "").strip().lower()
+    password = request.form.get("password", "")
+
+    user = get_db().execute(
+        "SELECT id, name, email, password_hash FROM users WHERE email = ?",
+        (email,)
+    ).fetchone()
+
+    if user is None or not check_password_hash(user["password_hash"], password):
+        flash("Incorrect email or password.", "danger")
+        return redirect(url_for("auth") + "#login")
+
+    session.clear()
+    session["user_id"] = user["id"]
+    session["user_name"] = user["name"]
+    flash("Welcome back!", "success")
+    return redirect(url_for("dashboard"))
+
+
+@app.route("/dashboard")
+@login_required
+def dashboard():
+    return render_template("dashboard.html", user_name=session.get("user_name", "User"))
+
+
+def gemini_generate(parts, system_instruction=None, max_output_tokens=900, temperature=0.25, timeout=90):
+    """Call Gemini server-side. The API key is never sent to the browser."""
+    if not GEMINI_API_KEY:
+        raise RuntimeError("Gemini is not configured. Set GOOGLE_API_KEY in the server environment.")
+    url = f"{GEMINI_API_BASE}/{GEMINI_MODEL}:generateContent"
+    payload = {
+        "contents": [{"role": "user", "parts": parts}],
+        "generationConfig": {
+            "temperature": temperature,
+            "maxOutputTokens": max_output_tokens
+        }
+    }
+    if system_instruction:
+        payload["systemInstruction"] = {"parts": [{"text": system_instruction}]}
+    response = requests.post(
+        url,
+        headers={"x-goog-api-key": GEMINI_API_KEY, "Content-Type": "application/json"},
+        json=payload,
+        timeout=timeout
+    )
+    if response.status_code >= 400:
+        try:
+            detail = response.json().get("error", {}).get("message", "")
+        except (ValueError, AttributeError):
+            detail = ""
+        logger.error("Gemini API error %s: %s", response.status_code, detail[:500])
+        raise RuntimeError(f"Gemini API request failed with HTTP {response.status_code}.")
+    data = response.json()
+    candidates = data.get("candidates") or []
+    if not candidates:
+        feedback = data.get("promptFeedback", {}).get("blockReason", "")
+        raise RuntimeError(f"Gemini returned no answer. {feedback}".strip())
+    content = candidates[0].get("content", {})
+    text_parts = [part.get("text", "") for part in content.get("parts", []) if part.get("text")]
+    answer = "\n".join(text_parts).strip()
+    if not answer:
+        raise RuntimeError("Gemini returned an empty response.")
+    return answer
+
+
+def parse_json_response(text):
+    """Parse JSON even if a model wraps it in Markdown fences."""
+    cleaned = re.sub(r"^```(?:json)?\s*|\s*```$", "", text.strip(), flags=re.IGNORECASE)
+    try:
+        parsed = json.loads(cleaned)
+    except json.JSONDecodeError:
+        match = re.search(r"\{.*\}", cleaned, flags=re.DOTALL)
+        if not match:
+            raise ValueError("The AI response was not valid JSON.")
+        parsed = json.loads(match.group(0))
+    if not isinstance(parsed, dict):
+        raise ValueError("The AI response must be a JSON object.")
+    return parsed
+
+
+def emergency_red_flags(text):
+    """Conservative multilingual keyword check; not a medical triage system."""
+    normalized = str(text).lower()
+    flags = [
+        "chest pain", "chest tightness", "can't breathe", "cannot breathe",
+        "difficulty breathing", "shortness of breath", "severe breathlessness",
+        "face drooping", "weakness on one side", "one side weakness",
+        "unconscious", "not responding", "severe bleeding", "suicidal",
+        "buk betha", "buke betha", "shash nite parchi na",
+        "shashkosto", "saas nite koshto", "oshchetan", "ogyan",
+        "mukh beke", "ek pashe durbol", "onek rokto porchhe",
+        "বুকে ব্যথা", "শ্বাসকষ্ট", "শ্বাস নিতে পারছি না",
+        "অজ্ঞান", "অচেতন", "মুখ বেঁকে", "এক পাশ অবশ", "প্রচুর রক্তপাত"
+    ]
+    return any(flag in normalized for flag in flags)
+
+
+
+def save_history(kind, summary, status="Completed"):
+    get_db().execute(
+        "INSERT INTO analysis_history (user_id, kind, summary, status) VALUES (?, ?, ?, ?)",
+        (session["user_id"], kind, summary[:500], status),
+    )
+    get_db().commit()
+
+
+@app.route("/api/profile", methods=["GET", "POST"])
+@login_required
+def profile_api():
+    db = get_db()
+    if request.method == "GET":
+        row = db.execute("SELECT name,email,phone,date_of_birth,gender,allergies,emergency_contact FROM users WHERE id=?", (session["user_id"],)).fetchone()
+        return jsonify(dict(row) if row else {}), (200 if row else 404)
+    data = request.get_json(silent=True) or {}
+    name = str(data.get("name", "")).strip()[:100]
+    email = str(data.get("email", "")).strip().lower()[:254]
+    if not name or not email or "@" not in email or len(name) > 100:
+        return jsonify({"error": "Enter a valid name and email address."}), 400
+    fields = {key: str(data.get(key, "")).strip()[:limit] for key, limit in {
+        "phone": 40, "date_of_birth": 10, "gender": 40, "allergies": 1000, "emergency_contact": 100
+    }.items()}
+    try:
+        db.execute("UPDATE users SET name=?,email=?,phone=?,date_of_birth=?,gender=?,allergies=?,emergency_contact=? WHERE id=?",
+            (name, email, fields["phone"], fields["date_of_birth"], fields["gender"], fields["allergies"], fields["emergency_contact"], session["user_id"]))
+        db.commit()
+    except sqlite3.IntegrityError:
+        return jsonify({"error": "That email address is already linked to another account."}), 409
+    session["user_name"] = name
+    return jsonify({"message": "Profile updated successfully.", "profile": {"name": name, "email": email, **fields}})
+
+
+@app.route("/api/health-summary")
+@login_required
+def health_summary():
+    db = get_db()
+    analyses = db.execute("SELECT COUNT(*) AS n FROM analysis_history WHERE user_id=?", (session["user_id"],)).fetchone()["n"]
+    reports = db.execute("SELECT COUNT(*) AS n FROM analysis_history WHERE user_id=? AND kind='Report summary'", (session["user_id"],)).fetchone()["n"]
+    rows = db.execute("SELECT kind, summary, status, created_at FROM analysis_history WHERE user_id=? ORDER BY id DESC LIMIT 8", (session["user_id"],)).fetchall()
+    return jsonify({"analyses": analyses, "reports": reports, "history": [dict(row) for row in rows]})
+
+
+@app.route("/api/disease-search")
+@login_required
+def disease_search():
+    """Fetch public educational disease information and a Wikimedia Commons demo image."""
+    query = re.sub(r"\s+", " ", str(request.args.get("q", ""))).strip()[:120]
+    if len(query) < 2:
+        return jsonify({"error": "Enter at least two letters of a disease or health topic."}), 400
+    headers = {"User-Agent": "HelpLine247-MediAssistAI/1.0 (educational disease lookup)"}
+    try:
+        # Wikipedia REST summary provides a readable overview and canonical source URL.
+        summary_response = requests.get(
+            "https://en.wikipedia.org/api/rest_v1/page/summary/" + requests.utils.quote(query.replace(" ", "_"), safe="_()'-,"),
+            headers=headers, timeout=12)
+        if summary_response.status_code == 404:
+            # Try a search result if the exact article title does not exist.
+            search_response = requests.get("https://en.wikipedia.org/w/api.php", params={"action":"query", "list":"search", "srsearch":query, "format":"json", "srlimit":1}, headers=headers, timeout=12)
+            search_response.raise_for_status()
+            hits = search_response.json().get("query", {}).get("search", [])
+            if not hits:
+                return jsonify({"error": "No matching disease article was found. Try a more specific spelling."}), 404
+            title = hits[0]["title"]
+            summary_response = requests.get("https://en.wikipedia.org/api/rest_v1/page/summary/" + requests.utils.quote(title.replace(" ", "_"), safe="_()'-,"), headers=headers, timeout=12)
+        summary_response.raise_for_status()
+        article = summary_response.json()
+        title = article.get("title", query)
+        # Prefer the disease article's own thumbnail; only then search Commons with
+        # disease-specific terms so an unrelated generic medical image is not selected.
+        image = None
+        article_thumb = article.get("thumbnail", {}).get("source")
+        if article_thumb:
+            image = {"title": f"{title} — article illustration", "url": article_thumb,
+                     "source": article.get("content_urls", {}).get("desktop", {}).get("page"),
+                     "credit": "Wikipedia article thumbnail"}
+        if not image:
+            commons_queries = [f'"{title}" disease', f'"{title}" medical illustration', title]
+            for commons_query in commons_queries:
+                commons_response = requests.get("https://commons.wikimedia.org/w/api.php", params={
+                    "action":"query", "generator":"search", "gsrsearch":f"filetype:bitmap {commons_query}", "gsrnamespace":6,
+                    "gsrlimit":8, "prop":"imageinfo", "iiprop":"url|extmetadata", "iiurlwidth":640, "format":"json"
+                }, headers=headers, timeout=12)
+                if not commons_response.ok:
+                    continue
+                pages = commons_response.json().get("query", {}).get("pages", {})
+                for page in pages.values():
+                    info = (page.get("imageinfo") or [{}])[0]
+                    image_url = info.get("thumburl") or info.get("url")
+                    if image_url and str(info.get("mime", "")).startswith("image/"):
+                        image = {"title": page.get("title", f"{title} illustration"), "url": image_url,
+                                 "source": info.get("descriptionurl"), "credit": "Wikimedia Commons illustration"}
+                        break
+                if image:
+                    break
+        result = {"title": title, "extract": article.get("extract", "No overview available."),
+                  "source_url": article.get("content_urls", {}).get("desktop", {}).get("page"),
+                  "thumbnail": article.get("thumbnail", {}).get("source"), "image": image,
+                  "notice": "Educational information only, not personal medical advice. Images are illustrative and cannot diagnose a person.",
+                  "source": "Wikipedia / Wikimedia Commons"}
+        save_history("Disease information lookup", title)
+        return jsonify(result)
+    except requests.RequestException:
+        return jsonify({"error": "Could not reach the public disease-information source. Check your internet connection and try again."}), 502
+
+
+@app.route("/api/predict-symptoms", methods=["POST"])
+@login_required
+def predict_symptoms():
+    data = request.get_json(silent=True) or {}
+    symptoms = re.sub(r"\s+", " ", str(data.get("symptoms") or data.get("message") or "")).strip()
+    severity = str(data.get("severity", "unspecified"))[:30]
+    duration = str(data.get("duration", "unspecified"))[:80]
+    department = str(data.get("department", "general"))[:40].lower()
+    if len(symptoms) < 5:
+        return jsonify({"error": "Please describe how you are feeling in a little more detail."}), 400
+    if len(symptoms) > 4000:
+        return jsonify({"error": "Please keep the description under 4,000 characters."}), 400
+    if not GEMINI_API_KEY:
+        return jsonify({"error": "AI service is not configured yet. Set GOOGLE_API_KEY on the server.", "configuration_required": True}), 503
+
+    urgent = emergency_red_flags(symptoms) or severity.lower() == "severe"
+    system = (
+        "You are MediAssist AI, a cautious health-information assistant. Understand casual messages, "
+        "including Bengali, Banglish, English, mixed language, informal spelling and WhatsApp-style wording. "
+        "Reply in the same language style as the user. Do not diagnose, claim certainty, prescribe medicines, "
+        "give dosages, or tell users to start/stop medication. Ask concise follow-up questions when information "
+        "is missing. Explain possible general causes only as possibilities. For red flags, clearly advise immediate "
+        "emergency medical care. Never describe model scores as probabilities. Return valid JSON only with keys: "
+        "headline (string), explanation (string), possible_causes (array of strings), self_care (array of strings), "
+        "follow_up_questions (array of strings), seek_care (string)."
+    )
+    prompt = (
+        f"Department: {department}. User's message: {symptoms}. "
+        f"Reported severity: {severity}. Duration: {duration}. "
+        f"Emergency keyword screen: {'possible red flag detected' if urgent else 'no keyword red flag detected'}. "
+        "Provide cautious educational guidance, not a diagnosis."
+    )
+    try:
+        raw = gemini_generate([{"text": prompt}], system, max_output_tokens=850, temperature=0.2, timeout=90)
+        result = parse_json_response(raw)
+        headline = str(result.get("headline") or ("Urgent medical assessment may be needed" if urgent else "Symptom information"))
+        if urgent:
+            result["seek_care"] = (
+                "A possible emergency warning sign was mentioned. Please seek emergency medical care now "
+                "or contact your local emergency number. Do not wait for an AI response."
+            )
+        causes = result.get("possible_causes", [])
+        self_care = result.get("self_care", [])
+        questions = result.get("follow_up_questions", [])
+        causes = causes if isinstance(causes, list) else []
+        self_care = self_care if isinstance(self_care, list) else []
+        questions = questions if isinstance(questions, list) else []
+        causes = [str(item)[:300] for item in causes[:5]]
+        self_care = [str(item)[:300] for item in self_care[:6]]
+        questions = [str(item)[:300] for item in questions[:5]]
+        save_history(f"{department.title()} analysis", headline)
+        return jsonify({
+            "headline": headline,
+            "urgent": urgent,
+            "explanation": str(result.get("explanation", ""))[:3000],
+            "results": [{"label": item} for item in causes],
+            "possible_causes": causes,
+            "self_care": self_care,
+            "follow_up_questions": questions,
+            "seek_care": str(result.get("seek_care", ""))[:1500],
+            "notice": "Educational information only, not a diagnosis. AI can be wrong. Consult a qualified clinician, especially if symptoms persist or worsen."
+        })
+    except (requests.RequestException, RuntimeError, ValueError) as exc:
+        return jsonify({"error": f"Could not complete symptom analysis: {str(exc)[:220]}"}), 502
+
+
+@app.route("/api/summarize-report", methods=["POST"])
+@login_required
+def summarize_report():
+    uploaded = request.files.get("file")
+    if not uploaded or not uploaded.filename:
+        return jsonify({"error": "Choose a PDF or TXT report first."}), 400
+    filename = uploaded.filename.lower()
+    if not (filename.endswith(".pdf") or filename.endswith(".txt")):
+        return jsonify({"error": "Only PDF and TXT files are supported."}), 400
+    raw = uploaded.read()
+    if len(raw) > 8 * 1024 * 1024:
+        return jsonify({"error": "Report must be smaller than 8 MB."}), 400
+    try:
+        if filename.endswith(".txt"):
+            text = raw.decode("utf-8", errors="replace")
+        else:
+            try:
+                import fitz
+                doc = fitz.open(stream=raw, filetype="pdf")
+                text = "\n".join(page.get_text() for page in doc)
+            except ImportError:
+                return jsonify({"error": "PDF text extraction dependency is missing. Install PyMuPDF, then restart the app."}), 503
+    except Exception:
+        return jsonify({"error": "Could not read this document. Try a text-based PDF or TXT file."}), 400
+    text = re.sub(r"\s+", " ", text).strip()
+    if not text:
+        return jsonify({"error": "No selectable text found. Scanned PDFs need OCR before summarization."}), 400
+    if len(text) > 14000:
+        text = text[:14000]
+    if not GEMINI_API_KEY:
+        return jsonify({"error": "AI service is not configured. Set GOOGLE_API_KEY on the server."}), 503
+    system = (
+        "You are a cautious medical-report explainer. Summarize only information explicitly present in the report. "
+        "Do not diagnose, infer missing values, prescribe treatment, or change medication. Explain medical terms "
+        "in simple language, preserve values and units exactly, identify abnormal markers only when the report "
+        "itself marks them or provides reference ranges, and say when something is unclear. Encourage review by "
+        "the treating clinician. Output clear plain text with headings."
+    )
+    try:
+        summary = gemini_generate(
+            [{"text": "Summarize and explain this medical report in simple language. Preserve all important values.\n\n" + text}],
+            system, max_output_tokens=1100, temperature=0.2, timeout=120
+        )
+        save_history("Report summary", summary)
+        return jsonify({
+            "summary": summary,
+            "notice": "Automated explanation only. It may omit or misinterpret important findings. Confirm all results with a qualified clinician."
+        })
+    except (requests.RequestException, RuntimeError) as exc:
+        return jsonify({"error": f"Could not summarize this report: {str(exc)[:220]}"}), 502
+
+
+@app.route("/api/analyze-image", methods=["POST"])
+@login_required
+def analyze_image():
+    uploaded = request.files.get("file")
+    scan_type = str(request.form.get("scan_type", "skin-condition")).strip().lower()
+    allowed_types = {"chest-xray", "brain-mri", "skin-condition"}
+    if scan_type not in allowed_types:
+        return jsonify({"error": "Choose Chest X-ray, Brain MRI, or Skin image before analysis."}), 400
+    if not uploaded or not uploaded.filename:
+        return jsonify({"error": "Choose an image first."}), 400
+    if uploaded.mimetype not in {"image/jpeg", "image/png", "image/webp"}:
+        return jsonify({"error": "Choose a JPG, PNG, or WEBP image."}), 400
+    raw = uploaded.read()
+    if not raw or len(raw) > 8 * 1024 * 1024:
+        return jsonify({"error": "Image must be between 1 byte and 8 MB."}), 400
+    signatures = {
+        "image/jpeg": raw.startswith(b"\xff\xd8\xff"),
+        "image/png": raw.startswith(b"\x89PNG\r\n\x1a\n"),
+        "image/webp": len(raw) >= 12 and raw[:4] == b"RIFF" and raw[8:12] == b"WEBP",
+    }
+    if not signatures.get(uploaded.mimetype, False):
+        return jsonify({"error": "The uploaded file content does not match a supported image format."}), 400
+    if not GEMINI_API_KEY:
+        return jsonify({"error": "AI service is not configured. Set GOOGLE_API_KEY on the server."}), 503
+
+    import base64
+    image_b64 = base64.b64encode(raw).decode("ascii")
+    image_prompt = {
+        "chest-xray": "This is a chest X-ray image.",
+        "brain-mri": "This is a brain MRI image.",
+        "skin-condition": "This is a skin image."
+    }[scan_type]
+    system = (
+        "You are a cautious medical image information assistant, not a radiologist or diagnostic device. "
+        "Describe only visible image characteristics and image quality limitations. Do not identify a disease, "
+        "rule disease in or out, estimate probabilities, or recommend treatment. Clearly state that image "
+        "interpretation requires a qualified clinician/radiologist and the original clinical context. "
+        "If image type or quality is uncertain, say so."
+    )
+    try:
+        description = gemini_generate([
+            {"text": image_prompt + " Describe visible features in cautious, non-diagnostic language. Mention uncertainty."},
+            {"inlineData": {"mimeType": uploaded.mimetype, "data": image_b64}}
+        ], system, max_output_tokens=650, temperature=0.15, timeout=120)
+        save_history(f"{scan_type} image description", description)
+        return jsonify({
+            "scan_type": scan_type,
+            "description": description,
+            "results": [{"label": "Non-diagnostic image description"}],
+            "notice": "This AI description is not a medical diagnosis and cannot detect or exclude disease. A qualified radiologist or clinician must interpret the image."
+        })
+    except (requests.RequestException, RuntimeError) as exc:
+        return jsonify({"error": f"Could not review this image: {str(exc)[:220]}"}), 502
+
+
+@app.route("/api/chat", methods=["POST"])
+@login_required
+def ai_chat():
+    data = request.get_json(silent=True) or {}
+    message = re.sub(r"\s+", " ", str(data.get("message", ""))).strip()
+    if not message:
+        return jsonify({"error": "Type a question first."}), 400
+    if len(message) > 3000:
+        return jsonify({"error": "Please keep each message under 3,000 characters."}), 400
+    if not GEMINI_API_KEY:
+        return jsonify({"error": "AI service is not configured. Set GOOGLE_API_KEY on the server."}), 503
+    system = (
+        "You are MediAssist AI, a friendly and cautious health-information assistant for HelpLine 24/7. "
+        "Understand Bengali, Banglish, English, mixed-language messages, informal spelling and WhatsApp-style "
+        "symptom descriptions. Reply in the same language style as the user, using simple and empathetic wording. "
+        "Give general educational information only. Never diagnose, prescribe medicines or doses, or advise "
+        "starting/stopping medication. Ask brief follow-up questions if needed. For chest pain, severe breathing "
+        "difficulty, stroke signs, unconsciousness, severe bleeding or self-harm danger, advise immediate emergency "
+        "care. State clearly that you are not a clinician and AI can be wrong."
+    )
+    try:
+        answer = gemini_generate([{"text": message}], system, max_output_tokens=700, temperature=0.35, timeout=90)
+        save_history("AI chat", message[:180])
+        return jsonify({
+            "answer": answer,
+            "notice": "General health information only, not a diagnosis or substitute for professional care."
+        })
+    except (requests.RequestException, RuntimeError) as exc:
+        return jsonify({"error": f"Could not reach the AI service: {str(exc)[:220]}"}), 502
+
+
+@app.route("/api/model-status")
+@login_required
+def model_status():
+    ready = bool(GEMINI_API_KEY)
+    services = [
+        {"name": "Symptom insights", "purpose": "Conversational symptom information"},
+        {"name": "Medical reports", "purpose": "Medical report explanation"},
+        {"name": "Image information", "purpose": "Non-diagnostic image description"},
+        {"name": "AI assistant", "purpose": "Conversational health information"}
+    ]
+    return jsonify({"token_configured": ready, "services": services})
+
+@app.route("/health")
+def health_check():
+    return jsonify({"status": "ok", "service": "MediAssist AI"})
+
+
+@app.route("/logout", methods=["POST"])
+def logout():
+    session.clear()
+    flash("You have been logged out.", "info")
+    return redirect(url_for("auth"))
+
+
+@app.route("/forgot-password", methods=["GET", "POST"])
+def forgot_password():
+    if request.method == "POST":
+        # A real reset flow needs verified email delivery and time-limited tokens.
+        flash("Password reset email is not configured yet. Contact the site administrator.", "info")
+        return redirect(url_for("auth") + "#login")
+    return render_template("forgot_password.html")
+
+
+@app.route("/oauth-not-configured/<provider>")
+def oauth_not_configured(provider):
+    if provider.lower() not in {"google", "github"}:
+        return redirect(url_for("auth"))
+    flash(f"{provider.title()} sign-in needs OAuth credentials and setup before it can be used.", "info")
+    return redirect(url_for("auth"))
+
+
+# Initialize tables for both local Flask and production WSGI (e.g. Gunicorn on Render).
+init_db()
+
+if __name__ == "__main__":
+    app.run(debug=os.environ.get("FLASK_DEBUG", "0") == "1")
