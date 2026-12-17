@@ -18,10 +18,10 @@ from flask import Flask, render_template, request, redirect, url_for, flash, ses
 from werkzeug.security import generate_password_hash, check_password_hash
 
 logging.basicConfig(level=logging.INFO)
-logger = logging.getLogger("mediassist")
+logger = logging.getLogger("HelpLine24/7")
 
 BASE_DIR = Path(__file__).resolve().parent
-DATABASE = Path(os.environ.get("DATABASE_PATH", str(BASE_DIR / "mediassist.db"))).expanduser()
+DATABASE = Path(os.environ.get("DATABASE_PATH", str(BASE_DIR / "HelpLine24/7.db"))).expanduser()
 
 app = Flask(__name__)
 app.config["SECRET_KEY"] = os.environ.get("SECRET_KEY", "change-this-dev-secret-before-deployment")
@@ -325,7 +325,7 @@ def disease_search():
     query = re.sub(r"\s+", " ", str(request.args.get("q", ""))).strip()[:120]
     if len(query) < 2:
         return jsonify({"error": "Enter at least two letters of a disease or health topic."}), 400
-    headers = {"User-Agent": "HelpLine247-MediAssistAI/1.0 (educational disease lookup)"}
+    headers = {"User-Agent": "HelpLine247-HelpLine24/7/1.0 (educational disease lookup)"}
     try:
         # Wikipedia REST summary provides a readable overview and canonical source URL.
         summary_response = requests.get(
@@ -398,7 +398,7 @@ def predict_symptoms():
 
     urgent = emergency_red_flags(symptoms) or severity.lower() == "severe"
     system = (
-        "You are MediAssist AI, a cautious health-information assistant. Understand casual messages, "
+        "You are HelpLine24/7 AI, a cautious health-information assistant. Understand casual messages, "
         "including Bengali, Banglish, English, mixed language, informal spelling and WhatsApp-style wording. "
         "Always generate the complete prediction report in clear, simple English, regardless of the language "
         "used by the user. Do not diagnose, claim certainty, prescribe medicines, "
@@ -679,7 +679,7 @@ def ai_chat():
     if not GEMINI_API_KEY:
         return jsonify({"error": "AI service is not configured. Set GOOGLE_API_KEY on the server."}), 503
     system = (
-        "You are MediAssist AI, a friendly and cautious health-information assistant for HelpLine 24/7. "
+        "You are HelpLine24/7 AI, a friendly and cautious health-information assistant for HelpLine 24/7. "
         "Understand Bengali, Banglish, English, mixed-language messages, informal spelling and WhatsApp-style "
         "symptom descriptions. Reply in the same language style as the user, using simple and empathetic wording. "
         "Give general educational information only. Never diagnose, prescribe medicines or doses, or advise "
@@ -729,7 +729,7 @@ def prevent_private_response_caching(response):
 
 @app.route("/health")
 def health_check():
-    return jsonify({"status": "ok", "service": "MediAssist AI"})
+    return jsonify({"status": "ok", "service": "HeleLine24/7"})
 
 
 @app.route("/logout", methods=["POST"])

@@ -4020,3 +4020,23 @@
       END OF HELPLINE24/7 DASHBOARD STYLESHEET
       ========================================================= */
    
+
+/* Dashboard-only follow-up question and answer panel */
+.followup-panel {
+    margin-top: 1.35rem;
+    padding: 1.1rem;
+    border: 1px solid var(--border-color, rgba(100, 116, 139, .22));
+    border-radius: 16px;
+    background: var(--surface-soft, rgba(148, 163, 184, .07));
+}
+.followup-panel h5 { margin-bottom: .35rem; font-weight: 750; }
+.followup-intro { margin-bottom: 1rem; color: var(--text-muted, #64748b); font-size: .9rem; }
+.followup-answer-form { padding: .9rem 0; border-top: 1px solid var(--border-color, rgba(100, 116, 139, .18)); }
+.followup-question { display: block; margin-bottom: .65rem; font-weight: 650; }
+.followup-answer-row { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: .65rem; align-items: end; }
+.followup-response { margin-top: .75rem; padding: .85rem 1rem; border-radius: 12px; background: rgba(37, 99, 235, .07); border: 1px solid rgba(37, 99, 235, .15); }
+.followup-response p { margin: .4rem 0 0; white-space: pre-wrap; }
+@media (max-width: 640px) {
+  .followup-answer-row { grid-template-columns: 1fr; }
+  .followup-answer-row .btn-secondary-action { width: 100%; }
+}
