@@ -433,7 +433,7 @@ def predict_symptoms():
         "is missing. Explain possible general causes only as possibilities. For red flags, clearly advise immediate "
         "emergency medical care. Never describe model scores as probabilities. Return valid JSON only with keys: "
         "headline (string), explanation (string), possible_causes (array of strings), self_care (array of strings), "
-        "follow_up_questions (array of strings), seek_care (string)."
+        "follow_up_questions (array of strings), future_precautions (array of strings), seek_care (string)."
     )
     prompt = (
         f"Department: {department}. User's message: {symptoms}. "
@@ -453,12 +453,15 @@ def predict_symptoms():
         causes = result.get("possible_causes", [])
         self_care = result.get("self_care", [])
         questions = result.get("follow_up_questions", [])
+        future_precautions = result.get("future_precautions", [])
         causes = causes if isinstance(causes, list) else []
         self_care = self_care if isinstance(self_care, list) else []
         questions = questions if isinstance(questions, list) else []
+        future_precautions = future_precautions if isinstance(future_precautions, list) else []
         causes = [str(item)[:300] for item in causes[:5]]
         self_care = [str(item)[:300] for item in self_care[:6]]
         questions = [str(item)[:300] for item in questions[:5]]
+        future_precautions = [str(item)[:300] for item in future_precautions[:6]]
         save_history(f"{department.title()} analysis", headline)
         metadata = build_report_metadata(
         kind=department.title(),
@@ -490,7 +493,7 @@ def predict_symptoms():
 
             "recommendations": self_care,
 
-            "future_precautions": [],
+            "future_precautions": future_precautions,
 
             "confidence": None,
 

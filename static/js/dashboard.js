@@ -50,16 +50,20 @@
     });
 
     const contentType = response.headers.get("content-type") || "";
+
     let data = {};
 
     if (contentType.includes("application/json")) {
       try {
         data = await response.json();
       } catch {
-        data = { error: "The server returned invalid JSON." };
+        data = {
+          error: "The server returned invalid JSON."
+        };
       }
     } else {
       const responseText = await response.text();
+
       data = {
         error: responseText || "The server returned an invalid response."
       };
@@ -95,12 +99,7 @@
   `;
 
   const resetTranslateButton = () => {
-    setButtonLoading(
-      $("translatePredictionBtn"),
-      false,
-      "",
-      translateButtonHTML
-    );
+    setButtonLoading($("translatePredictionBtn"), false, "", translateButtonHTML);
   };
 
   const formatDate = () => new Date().toLocaleString();
@@ -114,7 +113,9 @@
 
   let activeImageObjectURL = null;
 
+  // Prevent outdated symptom requests from restoring cleared results.
   let symptomRequestId = 0;
+  // Store the latest English prediction for translation.
   let latestPredictionData = null;
   let translationRequestId = 0;
   let reportTranslationData = null;
@@ -196,6 +197,7 @@
     $("sidebar")?.classList.toggle("open");
   });
 
+  // Close mobile sidebar when clicking outside it.
   document.addEventListener("click", (event) => {
     const sidebar = $("sidebar");
     const toggle = $("menuToggle");
@@ -214,6 +216,7 @@
   // =========================================================
   // 4. LIGHT THEME ONLY
   // =========================================================
+  // Dark mode intentionally disabled.
 
   document.body.classList.remove("dark-mode");
 
@@ -408,6 +411,8 @@
       on("closeDiseaseSearch", "click", closeDiseaseSearch);
     }
   });
+
+
   // =========================================================
   // 7. HEALTH HISTORY
   // =========================================================
@@ -664,25 +669,21 @@
   on("symptomForm", "submit", async (event) => {
     event.preventDefault();
 
+    // Identify this specific prediction request.
     const currentRequestId = ++symptomRequestId;
-
+    // Reset previous translation when a new prediction starts.
     latestPredictionData = null;
     translationRequestId++;
-
     hide("predictionTranslationControls");
     hide("translatedPredictionResult");
-
-    if ($("translatedPredictionResult")) {
-      $("translatedPredictionResult").innerHTML = "";
-    }
-
+    if ($("translatedPredictionResult")) $("translatedPredictionResult").innerHTML = "";
     resetTranslateButton();
 
     hide("predictionTranslationControls");
     hide("translatedPredictionResult");
 
     if ($("translatedPredictionResult")) {
-      $("translatedPredictionResult").innerHTML = "";
+        $("translatedPredictionResult").innerHTML = "";
     }
 
     const button = $("predictBtn");
@@ -743,21 +744,21 @@
         })
       });
 
+      // Ignore response if the form was cleared or a newer request started.
       if (currentRequestId !== symptomRequestId) return;
-
+      // Keep the original English prediction unchanged.
       latestPredictionData = data;
 
       show("predictionTranslationControls");
       hide("translatedPredictionResult");
 
       if ($("translatedPredictionResult")) {
-        $("translatedPredictionResult").innerHTML = "";
+          $("translatedPredictionResult").innerHTML = "";
       }
 
-      const possibleItems =
-        Array.isArray(data.possible_causes) && data.possible_causes.length
-          ? data.possible_causes
-          : (Array.isArray(data.results) ? data.results : []);
+      const possibleItems = Array.isArray(data.possible_causes) && data.possible_causes.length
+        ? data.possible_causes
+        : (Array.isArray(data.results) ? data.results : []);
 
       const possibleCauses = possibleItems
         .map((item) => {
@@ -767,17 +768,15 @@
         .filter(Boolean)
         .join("");
 
-      const selfCare = (
-        Array.isArray(data.self_care) ? data.self_care : []
-      )
+      const selfCare = (Array.isArray(data.self_care)
+        ? data.self_care
+        : [])
         .map((item) => `<li>${escapeHTML(item)}</li>`)
         .join("");
 
-      const questions = (
-        Array.isArray(data.follow_up_questions)
-          ? data.follow_up_questions
-          : []
-      )
+      const questions = (Array.isArray(data.follow_up_questions)
+        ? data.follow_up_questions
+        : [])
         .map((item) => `<li>${escapeHTML(item)}</li>`)
         .join("");
 
@@ -826,67 +825,28 @@
         }
 
         ${
-          Array.isArray(data.follow_up_questions) &&
-          data.follow_up_questions.length
+          Array.isArray(data.future_precautions) && data.future_precautions.length
+            ? `<h5>Future precautions</h5><ul>${data.future_precautions.map(item => `<li>${escapeHTML(item)}</li>`).join("")}</ul>`
+            : ""
+        }
+
+        ${
+          Array.isArray(data.follow_up_questions) && data.follow_up_questions.length
             ? `
               <section class="followup-panel" aria-label="Follow-up questions">
-                <h5>
-                  <i class="bi bi-chat-square-text"></i>
-                  Follow-up questions
-                </h5>
-
-                <p class="followup-intro">
-                  Answer any question below. MediAssist will consider your
-                  answer with the original symptom information.
-                </p>
-
+                <h5><i class="bi bi-chat-square-text"></i> Follow-up questions</h5>
+                <p class="followup-intro">Answer any question below. MediAssist will consider your answer with the original symptom information.</p>
                 ${data.follow_up_questions.map((question, index) => {
-                  const questionText =
-                    typeof question === "string"
-                      ? question
-                      : (
-                          question?.question ||
-                          question?.label ||
-                          ""
-                        );
-
+                  const questionText = typeof question === "string" ? question : (question?.question || question?.label || "");
                   return `
-                    <form
-                      class="followup-answer-form"
-                      data-question="${escapeHTML(questionText)}"
-                    >
-                      <label
-                        class="followup-question"
-                        for="followupAnswer${index}"
-                      >
-                        ${index + 1}. ${escapeHTML(questionText)}
-                      </label>
-
+                    <form class="followup-answer-form" data-question="${escapeHTML(questionText)}">
+                      <label class="followup-question" for="followupAnswer${index}">${index + 1}. ${escapeHTML(questionText)}</label>
                       <div class="followup-answer-row">
-                        <textarea
-                          id="followupAnswer${index}"
-                          class="form-control custom-input"
-                          rows="2"
-                          maxlength="1200"
-                          required
-                          placeholder="Type your answer here..."
-                        ></textarea>
-
-                        <button
-                          type="submit"
-                          class="btn-secondary-action"
-                        >
-                          <i class="bi bi-send"></i>
-                          Send answer
-                        </button>
+                        <textarea id="followupAnswer${index}" class="form-control custom-input" rows="2" maxlength="1200" required placeholder="Type your answer here..."></textarea>
+                        <button type="submit" class="btn-secondary-action"><i class="bi bi-send"></i> Send answer</button>
                       </div>
-
-                      <div
-                        class="followup-response d-none"
-                        aria-live="polite"
-                      ></div>
-                    </form>
-                  `;
+                      <div class="followup-response d-none" aria-live="polite"></div>
+                    </form>`;
                 }).join("")}
               </section>
             `
@@ -912,15 +872,12 @@
         </p>
       `;
 
-      const reportItems =
-        Array.isArray(data.possible_causes) && data.possible_causes.length
-          ? data.possible_causes
-          : (Array.isArray(data.results) ? data.results : []);
+      const reportItems = Array.isArray(data.possible_causes) && data.possible_causes.length
+        ? data.possible_causes
+        : (Array.isArray(data.results) ? data.results : []);
 
       const possibleLabels = reportItems
-        .map((item) =>
-          typeof item === "string" ? item : item?.label
-        )
+        .map((item) => typeof item === "string" ? item : item?.label)
         .filter(Boolean);
 
       const departmentTitle =
@@ -941,13 +898,17 @@
           `When to seek care: ${data.seek_care || "Not specified"}`,
           `Notice: ${data.notice || ""}`
         ].join("\n"),
-        date: formatDate()
+        date: data.report_meta?.generated_at || formatDate(),
+        meta: data.report_meta || {},
+        recommendations: data.recommendations || data.self_care || [],
+        futurePrecautions: data.future_precautions || []
       };
 
       showDownloadButton("downloadSymptomCard");
       loadHistory();
 
     } catch (error) {
+      // Do not show errors from an outdated request.
       if (currentRequestId !== symptomRequestId) return;
 
       result.innerHTML = `
@@ -967,6 +928,7 @@
       toast(error.message);
 
     } finally {
+      // Only the latest request can change the button state.
       if (currentRequestId === symptomRequestId) {
         setButtonLoading(
           button,
@@ -978,241 +940,120 @@
     }
   });
 
-    // =========================================================
+
+
+  // =========================================================
   // SHARED TRANSLATION FOR SYMPTOM, REPORT AND IMAGE OUTPUTS
   // =========================================================
 
   function renderTranslatedReport(translated) {
     const makeList = (items) => {
       if (!Array.isArray(items)) return "";
-
       return items.map((item) => {
         const value = typeof item === "string" ? item : item?.label;
         return value ? `<li>${escapeHTML(value)}</li>` : "";
       }).filter(Boolean).join("");
     };
-
     const causes = makeList(
-      Array.isArray(translated.possible_causes) &&
-      translated.possible_causes.length
-        ? translated.possible_causes
-        : translated.results
+      Array.isArray(translated.possible_causes) && translated.possible_causes.length
+        ? translated.possible_causes : translated.results
     );
-
     const selfCare = makeList(translated.self_care);
     const questions = makeList(translated.follow_up_questions);
-
     return `
-      <h3>
-        <i class="bi bi-translate"></i>
-        ${escapeHTML(translated.headline || "Translated report")}
-      </h3>
-
-      ${
-        translated.explanation
-          ? `<p>${escapeHTML(translated.explanation)}</p>`
-          : ""
-      }
-
-      ${
-        translated.urgent
-          ? `
-            <div class="warning-text">
-              <strong>Urgent:</strong>
-              Seek immediate medical help if you may be in danger.
-              Do not wait for an AI response.
-            </div>
-          `
-          : ""
-      }
-
-      ${
-        causes
-          ? `<h5>Findings / possible explanations</h5><ul>${causes}</ul>`
-          : ""
-      }
-
-      ${
-        selfCare
-          ? `<h5>General information / next steps</h5><ul>${selfCare}</ul>`
-          : ""
-      }
-
-      ${
-        questions
-          ? `<h5>Translated follow-up questions</h5><ul>${questions}</ul>`
-          : ""
-      }
-
-      ${
-        translated.seek_care
-          ? `
-            <p>
-              <strong>When to seek medical care:</strong>
-              ${escapeHTML(translated.seek_care)}
-            </p>
-          `
-          : ""
-      }
-
-      <div class="translation-notice">
-        ${escapeHTML(
-          translated.notice ||
-          "For information only; not a medical diagnosis."
-        )}
-      </div>
-    `;
+      <h3><i class="bi bi-translate"></i> ${escapeHTML(translated.headline || "Translated report")}</h3>
+      ${translated.explanation ? `<p>${escapeHTML(translated.explanation)}</p>` : ""}
+      ${translated.urgent ? `<div class="warning-text"><strong>Urgent:</strong> Seek immediate medical help if you may be in danger. Do not wait for an AI response.</div>` : ""}
+      ${causes ? `<h5>Findings / possible explanations</h5><ul>${causes}</ul>` : ""}
+      ${selfCare ? `<h5>General information / next steps</h5><ul>${selfCare}</ul>` : ""}
+      ${questions ? `<h5>Translated follow-up questions</h5><ul>${questions}</ul>` : ""}
+      ${translated.seek_care ? `<p><strong>When to seek medical care:</strong> ${escapeHTML(translated.seek_care)}</p>` : ""}
+      <div class="translation-notice">${escapeHTML(translated.notice || "For information only; not a medical diagnosis.")}</div>`;
   }
 
-
-  async function translateDashboardOutput({
-    source,
-    languageId,
-    buttonId,
-    outputId,
-    label
-  }) {
+  async function translateDashboardOutput({source, languageId, buttonId, outputId, label}) {
     const button = $(buttonId);
     const language = $(languageId)?.value;
     const output = $(outputId);
-
     if (!source || !button || !output) {
       toast("Complete an analysis before translating its result.");
       return;
     }
-
     if (!language) {
       toast("Please select a language.");
       return;
     }
-
     const requestId = ++translationRequestId;
     const originalButton = button.innerHTML;
-
-    setButtonLoading(
-      button,
-      true,
-      "Translating...",
-      originalButton
-    );
-
+    setButtonLoading(button, true, "Translating...", originalButton);
     show(outputId);
-
-    output.innerHTML = `
-      <div class="loading-line">
-        <span class="spinner-border spinner-border-sm"></span>
-        Translating ${escapeHTML(label)}...
-      </div>
-    `;
-
+    output.innerHTML = `<div class="loading-line"><span class="spinner-border spinner-border-sm"></span> Translating ${escapeHTML(label)}...</div>`;
     try {
       const response = await requestJSON("/api/translate-prediction", {
         method: "POST",
-        headers: {
-          "Content-Type": "application/json"
-        },
-        body: JSON.stringify({
-          language,
-          prediction: source
-        })
+        headers: {"Content-Type": "application/json"},
+        body: JSON.stringify({language, prediction: source})
       });
-
       if (requestId !== translationRequestId) return;
-
-      if (
-        !response.translated ||
-        typeof response.translated !== "object"
-      ) {
-        throw new Error(
-          "The translation service returned an invalid response."
-        );
+      if (!response.translated || typeof response.translated !== "object") {
+        throw new Error("The translation service returned an invalid response.");
       }
-
       output.innerHTML = renderTranslatedReport(response.translated);
-
     } catch (error) {
       if (requestId !== translationRequestId) return;
-
-      output.innerHTML = `
-        <p class="translation-error">
-          <i class="bi bi-exclamation-circle"></i>
-          Translation failed: ${escapeHTML(error.message)}
-        </p>
-
-        <p class="text-muted mb-0">
-          Your original English ${escapeHTML(label)} remains unchanged.
-        </p>
-      `;
-
+      output.innerHTML = `<p class="translation-error"><i class="bi bi-exclamation-circle"></i> Translation failed: ${escapeHTML(error.message)}</p><p class="text-muted mb-0">Your original English ${escapeHTML(label)} remains unchanged.</p>`;
       toast(error.message);
-
     } finally {
-      if (requestId === translationRequestId) {
-        setButtonLoading(
-          button,
-          false,
-          "",
-          originalButton
-        );
-      }
+      if (requestId === translationRequestId) setButtonLoading(button, false, "", originalButton);
     }
   }
 
+  on("translatePredictionBtn", "click", () => translateDashboardOutput({
+    source: latestPredictionData, languageId: "predictionLanguage",
+    buttonId: "translatePredictionBtn", outputId: "translatedPredictionResult",
+    label: "prediction report"
+  }));
+  on("translateReportBtn", "click", () => translateDashboardOutput({
+    source: reportTranslationData, languageId: "reportLanguage",
+    buttonId: "translateReportBtn", outputId: "translatedReportResult",
+    label: "medical report summary"
+  }));
+  on("translateImageBtn", "click", () => translateDashboardOutput({
+    source: imageTranslationData, languageId: "imageLanguage",
+    buttonId: "translateImageBtn", outputId: "translatedImageResult",
+    label: "image analysis"
+  }));
 
-  on("translatePredictionBtn", "click", () =>
-    translateDashboardOutput({
-      source: latestPredictionData,
-      languageId: "predictionLanguage",
-      buttonId: "translatePredictionBtn",
-      outputId: "translatedPredictionResult",
-      label: "prediction report"
-    })
-  );
-
-  on("translateReportBtn", "click", () =>
-    translateDashboardOutput({
-      source: reportTranslationData,
-      languageId: "reportLanguage",
-      buttonId: "translateReportBtn",
-      outputId: "translatedReportResult",
-      label: "medical report summary"
-    })
-  );
-
-  on("translateImageBtn", "click", () =>
-    translateDashboardOutput({
-      source: imageTranslationData,
-      languageId: "imageLanguage",
-      buttonId: "translateImageBtn",
-      outputId: "translatedImageResult",
-      label: "image analysis"
-    })
-  );
-
-    // =========================================================
+  // =========================================================
   // 11. CLEAR SYMPTOM FORM
   // =========================================================
 
   on("clearSymptom", "click", () => {
+
+    // Invalidate any pending prediction request.
     symptomRequestId++;
 
     const form = $("symptomForm");
     const result = $("predictionResult");
     const button = $("predictBtn");
 
+    // Reset all form inputs.
     form?.reset();
 
+    // Clear dynamically generated department input.
     const departmentExtra = $("departmentExtra");
 
     if (departmentExtra) {
       departmentExtra.value = "";
     }
 
+    // Clear and hide prediction output.
     if (result) {
       result.innerHTML = "";
       hide("predictionResult");
     }
 
+    // Restore prediction button.
     setButtonLoading(
       button,
       false,
@@ -1223,8 +1064,10 @@
       `
     );
 
+    // Hide prediction PDF download button.
     hide("downloadSymptomCard");
 
+    // Reset department to General Health.
     const generalCard = document.querySelector(
       '.department-card[data-department="general"]'
     );
@@ -1232,7 +1075,7 @@
     if (generalCard) {
       selectDepartment(generalCard, false);
     }
-
+    // Reset translation data and controls.
     latestPredictionData = null;
     translationRequestId++;
     resetTranslateButton();
@@ -1247,7 +1090,7 @@
     if ($("predictionLanguage")) {
       $("predictionLanguage").value = "en";
     }
-
+    // Clear previous prediction report data.
     latestReportCard = {
       kind: "",
       title: "",
@@ -1398,20 +1241,13 @@
         headline: "Medical report summary",
         urgent: false,
         explanation: data.summary || "No summary returned.",
-        possible_causes: [],
-        results: [],
-        self_care: [],
-        follow_up_questions: [],
-        seek_care: "",
+        possible_causes: [], results: [], self_care: [],
+        follow_up_questions: [], seek_care: "",
         notice: data.notice || "This summary is informational only."
       };
-
       show("reportTranslationControls");
       hide("translatedReportResult");
-
-      if ($("translatedReportResult")) {
-        $("translatedReportResult").innerHTML = "";
-      }
+      if ($("translatedReportResult")) $("translatedReportResult").innerHTML = "";
 
       latestReportCard = {
         kind: "Medical report summary",
@@ -1421,7 +1257,10 @@
           `AI summary: ${data.summary || ""}`,
           `Notice: ${data.notice || ""}`
         ].join("\n"),
-        date: formatDate()
+        date: data.report_meta?.generated_at || formatDate(),
+        meta: data.report_meta || {},
+        recommendations: data.recommendations || [],
+        futurePrecautions: data.future_precautions || []
       };
 
       showDownloadButton("downloadReportCard");
@@ -1462,13 +1301,8 @@
     hide("reportResult");
     hide("reportTranslationControls");
     hide("translatedReportResult");
-
     reportTranslationData = null;
-
-    if ($("translatedReportResult")) {
-      $("translatedReportResult").innerHTML = "";
-    }
-
+    if ($("translatedReportResult")) $("translatedReportResult").innerHTML = "";
     hide("downloadReportCard");
 
     setText("reportFileName", "");
@@ -1538,21 +1372,13 @@
     hide("imageMessage");
     hide("imageTranslationControls");
     hide("translatedImageResult");
-
     imageTranslationData = null;
-
-    if ($("translatedImageResult")) {
-      $("translatedImageResult").innerHTML = "";
-    }
-
+    if ($("translatedImageResult")) $("translatedImageResult").innerHTML = "";
     hide("downloadImageCard");
   });
 
 
   // =========================================================
-  // 15. IMAGE ANALYSIS
-  // =========================================================
-    // =========================================================
   // 15. IMAGE ANALYSIS
   // =========================================================
 
@@ -1612,7 +1438,9 @@
             ? item
             : item?.label || item?.description;
 
-          return label ? `<li>${escapeHTML(label)}</li>` : "";
+          return label
+            ? `<li>${escapeHTML(label)}</li>`
+            : "";
         })
         .filter(Boolean)
         .join("");
@@ -1672,22 +1500,13 @@
         headline: `${data.scan_type || scanType} image analysis`,
         urgent: false,
         explanation: data.description || "No detailed description was returned.",
-        possible_causes: labels,
-        results: [],
-        self_care: [],
-        follow_up_questions: [],
-        seek_care: "",
-        notice:
-          data.notice ||
-          "Image analysis is informational only and cannot confirm a medical condition."
+        possible_causes: labels, results: [], self_care: [],
+        follow_up_questions: [], seek_care: "",
+        notice: data.notice || "Image analysis is informational only and cannot confirm a medical condition."
       };
-
       show("imageTranslationControls");
       hide("translatedImageResult");
-
-      if ($("translatedImageResult")) {
-        $("translatedImageResult").innerHTML = "";
-      }
+      if ($("translatedImageResult")) $("translatedImageResult").innerHTML = "";
 
       latestReportCard = {
         kind: "Medical image information",
@@ -1699,7 +1518,10 @@
           `Additional information: ${labels.join("; ")}`,
           `Notice: ${data.notice || ""}`
         ].join("\n"),
-        date: formatDate()
+        date: data.report_meta?.generated_at || formatDate(),
+        meta: data.report_meta || {},
+        recommendations: data.recommendations || [],
+        futurePrecautions: data.future_precautions || []
       };
 
       showDownloadButton("downloadImageCard");
@@ -1743,14 +1565,10 @@
     hide("imageMessage");
     hide("imageTranslationControls");
     hide("translatedImageResult");
-
     imageTranslationData = null;
-
-    if ($("translatedImageResult")) {
-      $("translatedImageResult").innerHTML = "";
-    }
-
+    if ($("translatedImageResult")) $("translatedImageResult").innerHTML = "";
     hide("downloadImageCard");
+
     setText("imageMessage", "");
 
     latestReportCard = {
@@ -1764,26 +1582,35 @@
   });
 
 
-  // =========================================================
-  // 17. CHATBOT POPOVER
-  // =========================================================
+  
+// =========================================================
+// 17. CHATBOT POPOVER
+// =========================================================
 
-  const assistantSection = $("assistant-section");
-  const chatMount = $("chatMount");
+const assistantSection = $("assistant-section");
+const chatMount = $("chatMount");
 
-  if (assistantSection && chatMount) {
+if (assistantSection && chatMount) {
+
+    // Remove dashboard navigation visibility restrictions.
     assistantSection.removeAttribute("data-view");
 
     assistantSection.classList.remove(
-      "view-hidden",
-      "d-none"
+        "view-hidden",
+        "d-none"
     );
 
+    // Move chatbot into the floating popover.
     chatMount.appendChild(assistantSection);
-    assistantSection.classList.add("chat-in-popover");
-  }
 
-  function openChat() {
+    assistantSection.classList.add("chat-in-popover");
+}
+
+
+// ---------- Open Chat ----------
+
+function openChat() {
+
     const popover = $("chatPopover");
     const launcher = $("chatLauncher");
     const input = $("chatMessage");
@@ -1791,45 +1618,68 @@
     if (!popover) return;
 
     popover.classList.remove("d-none");
+
     launcher?.classList.add("opened");
+
     launcher?.setAttribute("aria-expanded", "true");
 
+    // Focus input after the popover becomes visible.
     requestAnimationFrame(() => {
-      if (input) {
-        input.disabled = false;
-        input.removeAttribute("readonly");
-        input.focus();
-      }
+        if (input) {
+            input.disabled = false;
+            input.removeAttribute("readonly");
+            input.focus();
+        }
     });
-  }
+}
 
-  function closeChat() {
+
+// ---------- Close Chat ----------
+
+function closeChat() {
+
     hide("chatPopover");
 
     $("chatLauncher")?.classList.remove("opened");
 
     $("chatLauncher")?.setAttribute(
-      "aria-expanded",
-      "false"
+        "aria-expanded",
+        "false"
     );
-  }
+}
 
-  on("chatLauncher", "click", () => {
+
+// ---------- Launcher Events ----------
+
+on("chatLauncher", "click", () => {
+
     if ($("chatPopover")?.classList.contains("d-none")) {
-      openChat();
+        openChat();
     } else {
-      closeChat();
+        closeChat();
     }
-  });
 
-  on("chatNavLink", "click", (event) => {
+});
+
+
+// ---------- Navigation Events ----------
+
+on("chatNavLink", "click", (event) => {
+
     event.preventDefault();
-    openChat();
-    $("sidebar")?.classList.remove("open");
-  });
 
-  on("assistantJump", "click", openChat);
-  on("closeChat", "click", closeChat);
+    openChat();
+
+    $("sidebar")?.classList.remove("open");
+
+});
+
+
+// ---------- Other Chat Controls ----------
+
+on("assistantJump", "click", openChat);
+
+on("closeChat", "click", closeChat);
 
 
   // =========================================================
@@ -1860,6 +1710,7 @@
     avatar.appendChild(avatarIcon);
 
     const content = document.createElement("div");
+
     const name = document.createElement("strong");
 
     name.textContent = role === "user"
@@ -1873,10 +1724,12 @@
     bubble.append(avatar, content);
 
     messages.appendChild(bubble);
+
     messages.scrollTop = messages.scrollHeight;
 
     return paragraph;
   }
+
 
 
   // =========================================================
@@ -1885,9 +1738,7 @@
 
   $("predictionResult")?.addEventListener("submit", async (event) => {
     const form = event.target.closest(".followup-answer-form");
-
     if (!form) return;
-
     event.preventDefault();
 
     const question = form.dataset.question || "";
@@ -1895,30 +1746,15 @@
     const submitButton = form.querySelector('button[type="submit"]');
     const responseBox = form.querySelector(".followup-response");
     const answer = answerInput?.value.trim();
-
     if (!question || !answer || !responseBox || !submitButton) return;
 
     const originalButton = submitButton.innerHTML;
-
-    setButtonLoading(
-      submitButton,
-      true,
-      "Sending...",
-      originalButton
-    );
-
+    setButtonLoading(submitButton, true, "Sending...", originalButton);
     responseBox.classList.remove("d-none");
-
-    responseBox.innerHTML = `
-      <div class="loading-line">
-        <span class="spinner-border spinner-border-sm"></span>
-        Reviewing your answer...
-      </div>
-    `;
+    responseBox.innerHTML = `<div class="loading-line"><span class="spinner-border spinner-border-sm"></span> Reviewing your answer...</div>`;
 
     try {
       const previous = latestPredictionData || {};
-
       const prompt = [
         "The user is answering a follow-up question from a symptom information report.",
         `Original symptom context: ${$("symptoms")?.value.trim() || "Not available"}`,
@@ -1930,47 +1766,19 @@
 
       const data = await requestJSON("/api/chat", {
         method: "POST",
-        headers: {
-          "Content-Type": "application/json"
-        },
-        body: JSON.stringify({ message: prompt })
+        headers: {"Content-Type": "application/json"},
+        body: JSON.stringify({message: prompt})
       });
-
-      responseBox.innerHTML = `
-        <strong>
-          <i class="bi bi-chat-left-text"></i>
-          MediAssist response
-        </strong>
-
-        <p>${escapeHTML(data.answer || "No answer was returned.")}</p>
-
-        ${
-          data.notice
-            ? `<small>${escapeHTML(data.notice)}</small>`
-            : ""
-        }
-      `;
-
+      responseBox.innerHTML = `<strong><i class="bi bi-chat-left-text"></i> MediAssist response</strong><p>${escapeHTML(data.answer || "No answer was returned.")}</p>${data.notice ? `<small>${escapeHTML(data.notice)}</small>` : ""}`;
       answerInput.disabled = true;
       submitButton.disabled = true;
-
     } catch (error) {
-      responseBox.innerHTML = `
-        <p class="translation-error">
-          ${escapeHTML(error.message)}
-        </p>
-      `;
-
-      setButtonLoading(
-        submitButton,
-        false,
-        "",
-        originalButton
-      );
+      responseBox.innerHTML = `<p class="translation-error">${escapeHTML(error.message)}</p>`;
+      setButtonLoading(submitButton, false, "", originalButton);
     }
   });
 
-    // =========================================================
+  // =========================================================
   // 19. CHAT SUBMISSION
   // =========================================================
 
@@ -2305,6 +2113,34 @@
 
     y += 10;
 
+    // Patient and report identification (only fields present in backend metadata).
+    const meta = latestReportCard.meta || {};
+    const patient = meta.patient || {};
+    const identityLines = [
+      meta.report_id ? `Report ID: ${meta.report_id}` : "",
+      patient.name ? `Patient: ${patient.name}` : "",
+      patient.email ? `Email: ${patient.email}` : "",
+      meta.department ? `Department: ${meta.department}` : "",
+      meta.filename ? `Uploaded file: ${meta.filename}` : ""
+    ].filter(Boolean);
+    if (identityLines.length) {
+      doc.setFont("helvetica", "bold");
+      doc.setFontSize(10);
+      doc.setTextColor(38, 45, 65);
+      doc.text("Patient information", left, y);
+      y += 6;
+      doc.setFont("helvetica", "normal");
+      doc.setFontSize(9);
+      identityLines.forEach((line) => {
+        const wrapped = doc.splitTextToSize(line, width);
+        wrapped.forEach((part) => {
+          if (y > pageBottom) { doc.addPage(); y = 20; }
+          doc.text(part, left, y); y += 5;
+        });
+      });
+      y += 4;
+    }
+
     // Report body
     doc.setTextColor(38, 45, 65);
     doc.setFontSize(10);
@@ -2319,10 +2155,32 @@
         doc.addPage();
         y = 20;
       }
-
       doc.text(line, left, y);
       y += 5;
     });
+
+    const addPdfList = (heading, items) => {
+      if (!Array.isArray(items) || !items.length) return;
+      if (y > pageBottom - 18) { doc.addPage(); y = 20; }
+      y += 4;
+      doc.setFont("helvetica", "bold");
+      doc.setFontSize(10);
+      doc.text(heading, left, y);
+      y += 6;
+      doc.setFont("helvetica", "normal");
+      doc.setFontSize(9);
+      items.forEach((item) => {
+        const lines = doc.splitTextToSize(`- ${String(item)}`, width);
+        lines.forEach((line) => {
+          if (y > pageBottom) { doc.addPage(); y = 20; }
+          doc.text(line, left, y); y += 5;
+        });
+      });
+    };
+    addPdfList("Current recommendations", latestReportCard.recommendations);
+    addPdfList("Future precautions", latestReportCard.futurePrecautions);
+
+    // Follow-up questions and their answers intentionally remain dashboard-only.
 
     // Clinician section
     if (y > 250) {
@@ -2413,6 +2271,8 @@
   // =========================================================
   // 25. INITIALIZE DASHBOARD
   // =========================================================
+  // Internal model-status endpoint intentionally not called.
+  // Normal users do not need to see model configuration details.
 
   loadHistory();
 
