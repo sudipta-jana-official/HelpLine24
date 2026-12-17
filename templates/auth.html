@@ -16,7 +16,7 @@
     <div class="ambient ambient-one"></div><div class="ambient ambient-two"></div>
     <section class="auth-layout">
       <aside class="brand-panel">
-        <a class="brand" href="{{ url_for('auth') }}" aria-label="MediAssist AI home">
+        <a class="brand" href="{{ url_for('home') }}" aria-label="HelpLine24/7 home">
           <span class="brand-mark"><i class="bi bi-heart-pulse-fill"></i></span>
           <span><strong>HelpLine <em>24/7</em></strong><small>CARE, CONNECTED.</small></span>
         </a>
@@ -46,12 +46,35 @@
 
       <section class="form-panel">
         <div class="topline">
-          <span class="secure-label"><i class="bi bi-shield-lock"></i> SECURE PORTAL</span>
-          <button class="theme-toggle" id="themeToggle" type="button" aria-label="Toggle appearance"><i class="bi bi-moon-stars"></i></button>
+
+          <div class="topline-left">
+            <a href="{{ url_for('home') }}" class="home-link">
+              <i class="bi bi-arrow-left"></i>
+              Back to Home
+            </a>
+        
+            <span class="secure-label">
+              <i class="bi bi-shield-lock"></i>
+              SECURE PORTAL
+            </span>
+          </div>
+        
+          <button class="theme-toggle"
+                  id="themeToggle"
+                  type="button"
+                  aria-label="Toggle appearance">
+            <i class="bi bi-moon-stars"></i>
+          </button>
+        
         </div>
 
         <div class="form-intro">
-          <div class="mobile-brand"><span class="brand-mark"><i class="bi bi-heart-pulse-fill"></i></span><strong>MediAssist <em>AI</em></strong></div>
+          <div class="mobile-brand">
+            <span class="brand-mark">
+              <i class="bi bi-heart-pulse-fill"></i>
+            </span>
+            <strong>HelpLine <em>24/7</em></strong>
+          </div>
           <p class="eyebrow form-eyebrow">WELCOME TO HelpLine24/7</p>
           <h2 id="formHeading">Welcome back<span>.</span></h2>
           <p id="formSubheading">Sign in to continue to your personal health space.</p>

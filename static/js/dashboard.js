@@ -2,6 +2,18 @@
 (() => {
   "use strict";
 
+    // =========================================================
+  // AUTHENTICATION & BROWSER BACK-FORWARD CACHE PROTECTION
+  // =========================================================
+
+  window.addEventListener("pageshow", (event) => {
+
+    if (event.persisted) {
+      window.location.reload();
+    }
+
+  });
+
   // =========================================================
   // 1. COMMON HELPERS
   // =========================================================
@@ -13,13 +25,20 @@
   };
 
   const escapeHTML = (value) =>
-    String(value ?? "").replace(/[&<>"']/g, (ch) => ({
+    String(value ?? "").replace(/[&<>"']/g, (char) => ({
       "&": "&amp;",
       "<": "&lt;",
       ">": "&gt;",
       '"': "&quot;",
       "'": "&#39;"
-    }[ch]));
+    })[char]);
+
+  const setText = (id, value) => {
+    if ($(id)) $(id).textContent = value ?? "";
+  };
+
+  const show = (id) => $(id)?.classList.remove("d-none");
+  const hide = (id) => $(id)?.classList.add("d-none");
 
   const toast = (message) => {
     const element = $("appToast");
@@ -37,39 +56,65 @@
   };
 
   async function requestJSON(url, options = {}) {
-    const response = await fetch(url, options);
+    const response = await fetch(url, {
+      credentials: "same-origin",
+      ...options
+    });
+
     const contentType = response.headers.get("content-type") || "";
 
-    let data;
+    let data = {};
 
     if (contentType.includes("application/json")) {
-      data = await response.json();
+      try {
+        data = await response.json();
+      } catch {
+        data = {
+          error: "The server returned invalid JSON."
+        };
+      }
     } else {
-      const text = await response.text();
+      const responseText = await response.text();
+
       data = {
-        error: text || "The server returned an invalid response."
+        error: responseText || "The server returned an invalid response."
       };
     }
 
     if (!response.ok) {
       throw new Error(
-        data.error || `Request failed (${response.status})`
+        data.error ||
+        data.message ||
+        `Request failed (${response.status}).`
       );
     }
 
     return data;
   }
 
-  const setText = (id, value) => {
-    if ($(id)) $(id).textContent = value ?? "";
+  const setButtonLoading = (button, loading, loadingText, normalHTML) => {
+    if (!button) return;
+
+    button.disabled = loading;
+    button.innerHTML = loading
+      ? `
+        <span class="spinner-border spinner-border-sm"
+              aria-hidden="true"></span>
+        ${escapeHTML(loadingText)}
+      `
+      : normalHTML;
   };
 
-  const setHTML = (id, value) => {
-    if ($(id)) $(id).innerHTML = value ?? "";
+  const translateButtonHTML = `
+    <i class="bi bi-translate"></i>
+    Translate Report
+  `;
+
+  const resetTranslateButton = () => {
+    setButtonLoading($("translatePredictionBtn"), false, "", translateButtonHTML);
   };
 
-  const show = (id) => $(id)?.classList.remove("d-none");
-  const hide = (id) => $(id)?.classList.add("d-none");
+  const formatDate = () => new Date().toLocaleString();
 
   let latestReportCard = {
     kind: "",
@@ -77,6 +122,15 @@
     body: "",
     date: ""
   };
+
+  let activeImageObjectURL = null;
+
+  // Prevent outdated symptom requests from restoring cleared results.
+  let symptomRequestId = 0;
+  // Store the latest English prediction for translation.
+  let latestPredictionData = null;
+  let translationRequestId = 0;
+
 
   // =========================================================
   // 2. DATE AND YEAR
@@ -93,6 +147,7 @@
 
   setText("yearNow", new Date().getFullYear());
 
+
   // =========================================================
   // 3. DASHBOARD NAVIGATION
   // =========================================================
@@ -100,12 +155,14 @@
   function activateView(view) {
     const activeView = view || "overview";
 
-    document.querySelectorAll("main [data-view]").forEach((el) => {
-      const views = (el.dataset.view || "").split(/\s+/);
+    document.querySelectorAll("main [data-view]").forEach((element) => {
+      const availableViews = (element.dataset.view || "")
+        .split(/\s+/)
+        .filter(Boolean);
 
-      el.classList.toggle(
+      element.classList.toggle(
         "view-hidden",
-        !views.includes(activeView)
+        !availableViews.includes(activeView)
       );
     });
 
@@ -150,34 +207,29 @@
     $("sidebar")?.classList.toggle("open");
   });
 
-  // =========================================================
-  // 4. DARK MODE
-  // =========================================================
+  // Close mobile sidebar when clicking outside it.
+  document.addEventListener("click", (event) => {
+    const sidebar = $("sidebar");
+    const toggle = $("menuToggle");
 
-  function applyTheme() {
-    const dark = localStorage.getItem("mediassist-theme") === "dark";
+    if (!sidebar || !sidebar.classList.contains("open")) return;
 
-    document.body.classList.toggle("dark-mode", dark);
-
-    if ($("themeToggle")) {
-      $("themeToggle").innerHTML = dark
-        ? '<i class="bi bi-sun"></i>'
-        : '<i class="bi bi-moon-stars"></i>';
+    if (
+      !sidebar.contains(event.target) &&
+      !toggle?.contains(event.target)
+    ) {
+      sidebar.classList.remove("open");
     }
-  }
-
-  applyTheme();
-
-  on("themeToggle", "click", () => {
-    const dark = document.body.classList.toggle("dark-mode");
-
-    localStorage.setItem(
-      "mediassist-theme",
-      dark ? "dark" : "light"
-    );
-
-    applyTheme();
   });
+
+
+  // =========================================================
+  // 4. LIGHT THEME ONLY
+  // =========================================================
+  // Dark mode intentionally disabled.
+
+  document.body.classList.remove("dark-mode");
+
 
   // =========================================================
   // 5. SAFETY BANNER
@@ -186,6 +238,7 @@
   on("dismissSafety", "click", () => {
     document.querySelector(".safety-banner")?.remove();
   });
+
 
   // =========================================================
   // 6. GLOBAL SEARCH / DISEASE SEARCH
@@ -201,13 +254,18 @@
     }
   });
 
+  function closeDiseaseSearch() {
+    hide("diseaseSearchResults");
+  }
+
   on("globalSearch", "keydown", async (event) => {
     if (event.key !== "Enter") return;
 
     const query = event.target.value.trim();
 
     if (!query) {
-      return toast("Enter a disease name or health topic to search.");
+      toast("Enter a disease name or health topic to search.");
+      return;
     }
 
     const normalized = query.toLowerCase();
@@ -216,7 +274,10 @@
       ["departments-section", ["department", "pathway"]],
       ["symptom-section", ["symptom", "prediction"]],
       ["pdf-section", ["report", "pdf", "document"]],
-      ["image-section", ["image analysis", "scan analysis", "x-ray tool", "mri tool"]],
+      [
+        "image-section",
+        ["image analysis", "scan analysis", "x-ray tool", "mri tool"]
+      ],
       ["history-section", ["history", "activity"]]
     ];
 
@@ -244,7 +305,8 @@
     const panel = $("diseaseSearchResults");
 
     if (!panel) {
-      return toast("Disease search panel is unavailable.");
+      toast("Disease search panel is unavailable.");
+      return;
     }
 
     show("diseaseSearchResults");
@@ -261,16 +323,15 @@
         `/api/disease-search?q=${encodeURIComponent(query)}`
       );
 
-      const image =
-        data.thumbnail ||
-        data.image?.url ||
-        "";
+      const image = data.thumbnail || data.image?.url || "";
 
       panel.innerHTML = `
         <div class="disease-result-head">
           <div>
             <span class="section-kicker">PUBLIC HEALTH REFERENCE</span>
-            <h2>${escapeHTML(data.title)}</h2>
+
+            <h2>${escapeHTML(data.title || "Search result")}</h2>
+
             <p>
               Educational overview from
               ${escapeHTML(data.source || "public reference sources")}
@@ -288,17 +349,21 @@
         </div>
 
         <div class="disease-result-body">
-
           ${
             image
               ? `
                 <figure class="disease-demo-image">
                   <img
                     src="${escapeHTML(image)}"
-                    alt="Illustrative image related to ${escapeHTML(data.title)}"
+                    alt="Illustrative image related to ${escapeHTML(data.title || "health topic")}"
                     loading="lazy"
-                    onerror="this.onerror=null;this.closest('figure').classList.add('image-unavailable');this.remove();"
+                    onerror="
+                      this.onerror=null;
+                      this.closest('figure')?.classList.add('image-unavailable');
+                      this.remove();
+                    "
                   >
+
                   <figcaption>
                     Illustrative image, not a diagnostic reference.
                   </figcaption>
@@ -308,11 +373,11 @@
           }
 
           <div class="disease-result-copy">
-            <p>${escapeHTML(data.extract)}</p>
+            <p>${escapeHTML(data.extract || "No description available.")}</p>
 
             <p class="disease-disclaimer">
               <i class="bi bi-shield-exclamation"></i>
-              ${escapeHTML(data.notice)}
+              ${escapeHTML(data.notice || "For educational purposes only.")}
             </p>
 
             ${
@@ -334,15 +399,15 @@
         </div>
       `;
 
-      on("closeDiseaseSearch", "click", () => {
-        hide("diseaseSearchResults");
-      });
+      on("closeDiseaseSearch", "click", closeDiseaseSearch);
 
     } catch (error) {
       panel.innerHTML = `
         <div class="disease-search-error">
           <strong>Search unavailable</strong>
+
           <p>${escapeHTML(error.message)}</p>
+
           <button
             type="button"
             class="btn-secondary-action"
@@ -353,11 +418,10 @@
         </div>
       `;
 
-      on("closeDiseaseSearch", "click", () => {
-        hide("diseaseSearchResults");
-      });
+      on("closeDiseaseSearch", "click", closeDiseaseSearch);
     }
   });
+
 
   // =========================================================
   // 7. HEALTH HISTORY
@@ -368,7 +432,7 @@
 
     if (!body) return;
 
-    if (!Array.isArray(rows) || !rows.length) {
+    if (!Array.isArray(rows) || rows.length === 0) {
       body.innerHTML = `
         <tr>
           <td colspan="4" class="empty-state">
@@ -397,8 +461,8 @@
     try {
       const data = await requestJSON("/api/health-summary");
 
-      setText("metricAnalyses", data.analyses);
-      setText("metricReports", data.reports);
+      setText("metricAnalyses", data.analyses ?? 0);
+      setText("metricReports", data.reports ?? 0);
 
       renderHistory(data.history);
 
@@ -409,6 +473,7 @@
 
   on("refreshHistory", "click", loadHistory);
 
+
   // =========================================================
   // 8. DEPARTMENT DATA
   // =========================================================
@@ -416,43 +481,52 @@
   const departmentData = {
     general: {
       title: "General health",
-      placeholder: "Describe symptoms, when they began, and what makes them better or worse.",
+      placeholder:
+        "Describe symptoms, when they began, and what makes them better or worse.",
       accent: "blue",
       icon: "bi-clipboard2-pulse",
       extra: "What changed recently?",
-      extraPlaceholder: "Recent illness, travel, food, sleep, or exposure (optional)"
+      extraPlaceholder:
+        "Recent illness, travel, food, sleep, or exposure (optional)"
     },
 
     cardiology: {
       title: "Heart & circulation",
-      placeholder: "Describe palpitations, dizziness, swelling, or known blood-pressure concerns.",
+      placeholder:
+        "Describe palpitations, dizziness, swelling, or known blood-pressure concerns.",
       accent: "red",
       icon: "bi-heart-pulse",
       extra: "Relevant measurements (optional)",
-      extraPlaceholder: "Blood pressure or pulse, if already measured"
+      extraPlaceholder:
+        "Blood pressure or pulse, if already measured"
     },
 
     diabetes: {
       title: "Diabetes & metabolism",
-      placeholder: "Describe thirst, frequent urination, fatigue, shakiness, or measured glucose results.",
+      placeholder:
+        "Describe thirst, frequent urination, fatigue, shakiness, or measured glucose results.",
       accent: "amber",
       icon: "bi-droplet-half",
       extra: "Glucose measurements (optional)",
-      extraPlaceholder: "Enter an existing measurement and unit"
+      extraPlaceholder:
+        "Enter an existing measurement and unit"
     },
 
     respiratory: {
       title: "Respiratory health",
-      placeholder: "Describe cough, fever, wheezing, congestion, and breathing changes.",
+      placeholder:
+        "Describe cough, fever, wheezing, congestion, and breathing changes.",
       accent: "teal",
       icon: "bi-lungs",
       extra: "Exposure or temperature (optional)",
-      extraPlaceholder: "Temperature, known exposure, or existing oxygen reading"
+      extraPlaceholder:
+        "Temperature, known exposure, or existing oxygen reading"
     },
 
     neurology: {
       title: "Brain & nerves",
-      placeholder: "Describe headache, dizziness, tingling, weakness, or other neurological symptoms.",
+      placeholder:
+        "Describe headache, dizziness, tingling, weakness, or other neurological symptoms.",
       accent: "violet",
       icon: "bi-activity",
       extra: "Onset pattern (optional)",
@@ -461,38 +535,46 @@
 
     skin: {
       title: "Skin health",
-      placeholder: "Describe location, appearance, itch or pain, duration, and new exposures.",
+      placeholder:
+        "Describe location, appearance, itch or pain, duration, and new exposures.",
       accent: "pink",
       icon: "bi-bandaid",
       extra: "Skin concern context (optional)",
-      extraPlaceholder: "Location, recent products, or exposure"
+      extraPlaceholder:
+        "Location, recent products, or exposure"
     },
 
     digestive: {
       title: "Digestive health",
-      placeholder: "Describe abdominal discomfort, nausea, bowel changes, reflux, or food-related patterns.",
+      placeholder:
+        "Describe abdominal discomfort, nausea, bowel changes, reflux, or food-related patterns.",
       accent: "green",
       icon: "bi-emoji-smile",
       extra: "Food / hydration context (optional)",
-      extraPlaceholder: "Any pattern noticed with food or hydration"
+      extraPlaceholder:
+        "Any pattern noticed with food or hydration"
     },
 
     urinary: {
       title: "Urinary health",
-      placeholder: "Describe urinary discomfort, frequency, urine changes, fever, or flank pain.",
+      placeholder:
+        "Describe urinary discomfort, frequency, urine changes, fever, or flank pain.",
       accent: "indigo",
       icon: "bi-water",
       extra: "Relevant context (optional)",
-      extraPlaceholder: "Fluid changes or symptom timeline"
+      extraPlaceholder:
+        "Fluid changes or symptom timeline"
     },
 
     "women-health": {
       title: "Women's health",
-      placeholder: "Describe the concern, timing, and relevant symptoms. Avoid identifying details.",
+      placeholder:
+        "Describe the concern, timing, and relevant symptoms. Avoid identifying details.",
       accent: "rose",
       icon: "bi-person-hearts",
       extra: "Timing context (optional)",
-      extraPlaceholder: "Cycle timing or other relevant context, if comfortable"
+      extraPlaceholder:
+        "Cycle timing or other relevant context, if comfortable"
     }
   };
 
@@ -506,7 +588,9 @@
       item.classList.toggle("active", item === card);
     });
 
-    if ($("departmentKey")) $("departmentKey").value = key;
+    if ($("departmentKey")) {
+      $("departmentKey").value = key;
+    }
 
     setText("departmentTitle", `${info.title} intake`);
 
@@ -523,6 +607,7 @@
         <input
           class="form-control custom-input"
           id="departmentExtra"
+          name="department_extra"
           maxlength="500"
           placeholder="${escapeHTML(info.extraPlaceholder)}"
         >
@@ -540,7 +625,9 @@
 
     setText("departmentThemeLabel", info.title);
 
-    if (open) activateView("symptom-section");
+    if (open) {
+      activateView("symptom-section");
+    }
   }
 
   document.querySelectorAll(".department-card").forEach((card) => {
@@ -550,14 +637,17 @@
   });
 
   selectDepartment(
-    document.querySelector('.department-card[data-department="general"]'),
+    document.querySelector(
+      '.department-card[data-department="general"]'
+    ),
     false
   );
 
   activateView("overview");
 
+
   // =========================================================
-  // 9. DOWNLOAD BUTTON HELPER
+  // 9. DOWNLOAD BUTTON VISIBILITY
   // =========================================================
 
   function showDownloadButton(id) {
@@ -573,6 +663,15 @@
     });
   }
 
+  function hideAllDownloadButtons() {
+    [
+      "downloadSymptomCard",
+      "downloadReportCard",
+      "downloadImageCard"
+    ].forEach(hide);
+  }
+
+
   // =========================================================
   // 10. SYMPTOM ANALYSIS
   // =========================================================
@@ -580,30 +679,53 @@
   on("symptomForm", "submit", async (event) => {
     event.preventDefault();
 
+    // Identify this specific prediction request.
+    const currentRequestId = ++symptomRequestId;
+    // Reset previous translation when a new prediction starts.
+    latestPredictionData = null;
+    translationRequestId++;
+    resetTranslateButton();
+
+    hide("predictionTranslationControls");
+    hide("translatedPredictionResult");
+
+    if ($("translatedPredictionResult")) {
+        $("translatedPredictionResult").innerHTML = "";
+    }
+
     const button = $("predictBtn");
     const result = $("predictionResult");
+    const symptomInput = $("symptoms");
 
-    if (!button || !result || !$("symptoms")) return;
+    if (!button || !result || !symptomInput) return;
 
-    const symptoms = $("symptoms").value.trim();
+    const symptoms = symptomInput.value.trim();
 
     const context = [
       ...document.querySelectorAll('input[name="context"]:checked')
     ].map((element) => element.value);
 
-    const extra = $("departmentExtra")?.value.trim();
+    const extra = $("departmentExtra")?.value.trim() || "";
 
     if (symptoms.length < 8) {
-      return toast("Please describe symptoms in a little more detail.");
+      toast("Please describe symptoms in a little more detail.");
+      symptomInput.focus();
+      return;
     }
 
-    button.disabled = true;
-    button.innerHTML = `
-      <span class="spinner-border spinner-border-sm"></span>
-      Reviewing symptoms...
+    const normalButtonHTML = `
+      <i class="bi bi-stars"></i>
+      Explore possible conditions
     `;
 
-    result.classList.remove("d-none");
+    setButtonLoading(
+      button,
+      true,
+      "Reviewing symptoms...",
+      normalButtonHTML
+    );
+
+    show("predictionResult");
 
     result.innerHTML = `
       <div class="loading-line">
@@ -629,35 +751,48 @@
         })
       });
 
-      const results = (data.results || [])
-        .map((item) => {
-          const label = typeof item === "string"
-            ? item
-            : item.label;
+      // Ignore response if the form was cleared or a newer request started.
+      if (currentRequestId !== symptomRequestId) return;
+      // Keep the original English prediction unchanged.
+      latestPredictionData = data;
 
-          return label
-            ? `<li>${escapeHTML(label)}</li>`
-            : "";
+      show("predictionTranslationControls");
+      hide("translatedPredictionResult");
+
+      if ($("translatedPredictionResult")) {
+          $("translatedPredictionResult").innerHTML = "";
+      }
+
+      const possibleItems = Array.isArray(data.possible_causes) && data.possible_causes.length
+        ? data.possible_causes
+        : (Array.isArray(data.results) ? data.results : []);
+
+      const possibleCauses = possibleItems
+        .map((item) => {
+          const label = typeof item === "string" ? item : item?.label;
+          return label ? `<li>${escapeHTML(label)}</li>` : "";
         })
         .filter(Boolean)
         .join("");
 
-      const causes = (data.possible_causes || [])
+      const selfCare = (Array.isArray(data.self_care)
+        ? data.self_care
+        : [])
         .map((item) => `<li>${escapeHTML(item)}</li>`)
         .join("");
 
-      const selfCare = (data.self_care || [])
-        .map((item) => `<li>${escapeHTML(item)}</li>`)
-        .join("");
-
-      const questions = (data.follow_up_questions || [])
+      const questions = (Array.isArray(data.follow_up_questions)
+        ? data.follow_up_questions
+        : [])
         .map((item) => `<li>${escapeHTML(item)}</li>`)
         .join("");
 
       result.innerHTML = `
         <h3>
           <i class="bi bi-stars"></i>
-          ${escapeHTML(data.headline || "Symptom exploration completed")}
+          ${escapeHTML(
+            data.headline || "Symptom exploration completed"
+          )}
         </h3>
 
         ${
@@ -679,19 +814,10 @@
         }
 
         ${
-          results
+          possibleCauses
             ? `
-              <h5>Possible conditions to discuss with a clinician</h5>
-              <ul>${results}</ul>
-            `
-            : ""
-        }
-
-        ${
-          causes
-            ? `
-              <h5>Possible contributing factors</h5>
-              <ul>${causes}</ul>
+              <h5>Possible explanations to discuss with a clinician</h5>
+              <ul>${possibleCauses}</ul>
             `
             : ""
         }
@@ -726,33 +852,49 @@
         }
 
         <p class="mb-0 text-muted">
-          ${escapeHTML(data.notice || "This information is educational and is not a medical diagnosis.")}
+          ${escapeHTML(
+            data.notice ||
+            "This information is educational and is not a medical diagnosis."
+          )}
         </p>
       `;
 
-      const possibleLabels = (data.results || [])
-        .map((item) => typeof item === "string" ? item : item.label)
+      const reportItems = Array.isArray(data.possible_causes) && data.possible_causes.length
+        ? data.possible_causes
+        : (Array.isArray(data.results) ? data.results : []);
+
+      const possibleLabels = reportItems
+        .map((item) => typeof item === "string" ? item : item?.label)
         .filter(Boolean);
+
+      const departmentTitle =
+        departmentData[$("departmentKey")?.value]?.title ||
+        "General health";
 
       latestReportCard = {
         kind: "Symptom exploration",
-        title: `${departmentData[$("departmentKey")?.value]?.title || "General health"} — exploratory output`,
+        title: `${departmentTitle} — exploratory output`,
         body: [
           `Symptoms: ${symptoms}`,
-          `Severity: ${$("severity")?.value || ""}`,
-          `Duration: ${$("duration")?.value || ""}`,
-          `Possible conditions: ${possibleLabels.join(", ")}`,
-          `Explanation: ${data.explanation || ""}`,
-          `Possible causes: ${(data.possible_causes || []).join(", ")}`,
+          `Additional context: ${extra || "Not provided"}`,
+          `Severity: ${$("severity")?.value || "Not provided"}`,
+          `Duration: ${$("duration")?.value || "Not provided"}`,
+          `Possible explanations: ${possibleLabels.join(", ") || "Not returned"}`,
+          `Explanation: ${data.explanation || "Not available"}`,
+          `Self-care: ${(data.self_care || []).join(", ")}`,
+          `When to seek care: ${data.seek_care || "Not specified"}`,
           `Notice: ${data.notice || ""}`
         ].join("\n"),
-        date: new Date().toLocaleString()
+        date: formatDate()
       };
 
       showDownloadButton("downloadSymptomCard");
       loadHistory();
 
     } catch (error) {
+      // Do not show errors from an outdated request.
+      if (currentRequestId !== symptomRequestId) return;
+
       result.innerHTML = `
         <h3>
           <i class="bi bi-exclamation-circle"></i>
@@ -762,8 +904,7 @@
         <p>${escapeHTML(error.message)}</p>
 
         <p class="mb-0 text-muted">
-          Check the Flask server, Gemini API configuration
-          and provider availability.
+          Check the Flask server, API configuration and provider availability.
         </p>
       `;
 
@@ -771,37 +912,320 @@
       toast(error.message);
 
     } finally {
-      button.disabled = false;
-      button.innerHTML = `
-        <i class="bi bi-stars"></i>
-        Explore possible conditions
+      // Only the latest request can change the button state.
+      if (currentRequestId === symptomRequestId) {
+        setButtonLoading(
+          button,
+          false,
+          "",
+          normalButtonHTML
+        );
+      }
+    }
+  });
+
+
+
+  // =========================================================
+  // PREDICTION REPORT TRANSLATION
+  // =========================================================
+
+  on("translatePredictionBtn", "click", async () => {
+    const button = $("translatePredictionBtn");
+    const language = $("predictionLanguage")?.value;
+    const output = $("translatedPredictionResult");
+
+    if (!latestPredictionData || !button || !output) {
+      toast("Please generate a prediction first.");
+      return;
+    }
+
+    if (!language) {
+      toast("Please select a language.");
+      return;
+    }
+
+    const currentTranslationId = ++translationRequestId;
+
+    setButtonLoading(
+      button,
+      true,
+      "Translating report...",
+      translateButtonHTML
+    );
+
+    show("translatedPredictionResult");
+
+    output.innerHTML = `
+      <div class="loading-line">
+        <span class="spinner-border spinner-border-sm"></span>
+        Translating your prediction report...
+      </div>
+    `;
+
+    try {
+      const response = await requestJSON(
+        "/api/translate-prediction",
+        {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json"
+          },
+          body: JSON.stringify({
+            language: language,
+            prediction: latestPredictionData
+          })
+        }
+      );
+
+      if (currentTranslationId !== translationRequestId) return;
+
+      const translated = response.translated;
+
+      if (!translated || typeof translated !== "object") {
+        throw new Error("Invalid translation response.");
+      }
+
+      const makeList = (items) => {
+        if (!Array.isArray(items)) return "";
+
+        return items
+          .map(item => {
+            const value = typeof item === "string"
+              ? item
+              : item?.label;
+
+            return value
+              ? `<li>${escapeHTML(value)}</li>`
+              : "";
+          })
+          .filter(Boolean)
+          .join("");
+      };
+
+      const translatedItems = Array.isArray(translated.possible_causes) && translated.possible_causes.length
+        ? translated.possible_causes
+        : (Array.isArray(translated.results) ? translated.results : []);
+      const possibleCauses = makeList(translatedItems);
+      const selfCare = makeList(translated.self_care);
+      const questions = makeList(translated.follow_up_questions);
+
+      output.innerHTML = `
+        <h3>
+          <i class="bi bi-translate"></i>
+          ${escapeHTML(translated.headline || "Translated Prediction Report")}
+        </h3>
+
+        ${translated.explanation
+          ? `<p>${escapeHTML(translated.explanation)}</p>`
+          : ""
+        }
+
+        ${translated.urgent
+          ? `<div class="warning-text"><strong>Urgent:</strong> A possible emergency warning sign was reported. Seek immediate medical help; do not wait for an AI response.</div>`
+          : ""
+        }
+
+        ${possibleCauses
+          ? `<h5>Possible explanations to discuss with a clinician</h5><ul>${possibleCauses}</ul>`
+          : ""
+        }
+
+        ${selfCare
+          ? `<h5>General self-care information</h5><ul>${selfCare}</ul>`
+          : ""
+        }
+
+        ${questions
+          ? `<h5>Follow-up questions</h5><ul>${questions}</ul>`
+          : ""
+        }
+
+        ${translated.seek_care
+          ? `<p><strong>When to seek medical care:</strong>
+             ${escapeHTML(translated.seek_care)}</p>`
+          : ""
+        }
+
+        <div class="translation-notice">
+          ${escapeHTML(
+            translated.notice ||
+            "Translation is provided for informational purposes. It is not a medical diagnosis."
+          )}
+        </div>
       `;
+
+    } catch (error) {
+      if (currentTranslationId !== translationRequestId) return;
+
+      output.innerHTML = `
+        <p class="translation-error">
+          <i class="bi bi-exclamation-circle"></i>
+          Translation failed: ${escapeHTML(error.message)}
+        </p>
+        <p class="text-muted mb-0">
+          Your original English prediction is still available.
+        </p>
+      `;
+
+      toast(error.message);
+
+    } finally {
+      if (currentTranslationId === translationRequestId) {
+        resetTranslateButton();
+      }
     }
   });
 
   // =========================================================
-  // 11. REPORT UPLOAD
+  // 11. CLEAR SYMPTOM FORM
+  // =========================================================
+
+  on("clearSymptom", "click", () => {
+
+    // Invalidate any pending prediction request.
+    symptomRequestId++;
+
+    const form = $("symptomForm");
+    const result = $("predictionResult");
+    const button = $("predictBtn");
+
+    // Reset all form inputs.
+    form?.reset();
+
+    // Clear dynamically generated department input.
+    const departmentExtra = $("departmentExtra");
+
+    if (departmentExtra) {
+      departmentExtra.value = "";
+    }
+
+    // Clear and hide prediction output.
+    if (result) {
+      result.innerHTML = "";
+      hide("predictionResult");
+    }
+
+    // Restore prediction button.
+    setButtonLoading(
+      button,
+      false,
+      "",
+      `
+        <i class="bi bi-stars"></i>
+        Explore possible conditions
+      `
+    );
+
+    // Hide prediction PDF download button.
+    hide("downloadSymptomCard");
+
+    // Reset department to General Health.
+    const generalCard = document.querySelector(
+      '.department-card[data-department="general"]'
+    );
+
+    if (generalCard) {
+      selectDepartment(generalCard, false);
+    }
+    // Reset translation data and controls.
+    latestPredictionData = null;
+    translationRequestId++;
+    resetTranslateButton();
+
+    hide("predictionTranslationControls");
+    hide("translatedPredictionResult");
+
+    if ($("translatedPredictionResult")) {
+      $("translatedPredictionResult").innerHTML = "";
+    }
+
+    if ($("predictionLanguage")) {
+      $("predictionLanguage").value = "en";
+    }
+    // Clear previous prediction report data.
+    latestReportCard = {
+      kind: "",
+      title: "",
+      body: "",
+      date: ""
+    };
+
+    toast("Prediction form and results cleared.");
+  });
+
+
+  // =========================================================
+  // 12. REPORT UPLOAD
   // =========================================================
 
   const reportInput = $("reportFile");
   const reportDrop = $("reportDrop");
+
+  reportDrop?.addEventListener("click", (event) => {
+    if (
+      event.target.closest("button") ||
+      event.target.closest("a")
+    ) {
+      return;
+    }
+
+    reportInput?.click();
+  });
 
   reportDrop?.addEventListener("dragover", (event) => {
     event.preventDefault();
     reportDrop.classList.add("dragging");
   });
 
-  reportDrop?.addEventListener("dragleave", () => {
-    reportDrop.classList.remove("dragging");
+  reportDrop?.addEventListener("dragleave", (event) => {
+    if (!reportDrop.contains(event.relatedTarget)) {
+      reportDrop.classList.remove("dragging");
+    }
   });
 
   reportDrop?.addEventListener("drop", (event) => {
     event.preventDefault();
     reportDrop.classList.remove("dragging");
 
-    if (event.dataTransfer?.files?.length && reportInput) {
-      reportInput.files = event.dataTransfer.files;
+    const files = event.dataTransfer?.files;
+
+    if (!files?.length || !reportInput) return;
+
+    try {
+      const transfer = new DataTransfer();
+      transfer.items.add(files[0]);
+      reportInput.files = transfer.files;
+
+      reportInput.dispatchEvent(
+        new Event("change", { bubbles: true })
+      );
+    } catch (error) {
+      console.warn("File selection failed:", error);
+      toast("Unable to attach the dropped file. Please browse for it.");
     }
+  });
+
+  on("reportFile", "change", () => {
+    const file = reportInput?.files?.[0];
+
+    if (!file) return;
+
+    const extension = file.name.split(".").pop()?.toLowerCase();
+
+    if (!["pdf", "txt"].includes(extension)) {
+      reportInput.value = "";
+      toast("Only PDF and TXT reports are supported.");
+      return;
+    }
+
+    if (file.size > 8 * 1024 * 1024) {
+      reportInput.value = "";
+      toast("Maximum report size is 8 MB.");
+      return;
+    }
+
+    setText("reportFileName", file.name);
   });
 
   on("reportForm", "submit", async (event) => {
@@ -810,11 +1234,13 @@
     const file = reportInput?.files?.[0];
 
     if (!file) {
-      return toast("Choose a PDF or TXT report first.");
+      toast("Choose a PDF or TXT report first.");
+      return;
     }
 
     if (file.size > 8 * 1024 * 1024) {
-      return toast("Maximum report size is 8 MB.");
+      toast("Maximum report size is 8 MB.");
+      return;
     }
 
     const button = $("reportBtn");
@@ -822,11 +1248,17 @@
 
     if (!button || !result) return;
 
-    button.disabled = true;
-    button.innerHTML = `
-      <span class="spinner-border spinner-border-sm"></span>
-      Reviewing report...
+    const normalButtonHTML = `
+      <i class="bi bi-file-earmark-text"></i>
+      Summarize report
     `;
+
+    setButtonLoading(
+      button,
+      true,
+      "Reviewing report...",
+      normalButtonHTML
+    );
 
     show("reportResult");
 
@@ -848,9 +1280,13 @@
 
       result.innerHTML = `
         <h3>Report summary</h3>
+
         <p>${escapeHTML(data.summary || "No summary returned.")}</p>
+
         <p class="mb-0 warning-text">
-          ${escapeHTML(data.notice || "This summary is informational only.")}
+          ${escapeHTML(
+            data.notice || "This summary is informational only."
+          )}
         </p>
       `;
 
@@ -862,7 +1298,7 @@
           `AI summary: ${data.summary || ""}`,
           `Notice: ${data.notice || ""}`
         ].join("\n"),
-        date: new Date().toLocaleString()
+        date: formatDate()
       };
 
       showDownloadButton("downloadReportCard");
@@ -871,10 +1307,11 @@
     } catch (error) {
       result.innerHTML = `
         <h3>Report not summarized</h3>
+
         <p>${escapeHTML(error.message)}</p>
+
         <p class="mb-0 text-muted">
-          Check PDF text extraction, Flask server
-          and Gemini API configuration.
+          Check PDF text extraction, Flask server and API configuration.
         </p>
       `;
 
@@ -882,59 +1319,105 @@
       toast(error.message);
 
     } finally {
-      button.disabled = false;
-      button.innerHTML = `
-        <i class="bi bi-file-earmark-text"></i>
-        Summarize report
-      `;
+      setButtonLoading(
+        button,
+        false,
+        "",
+        normalButtonHTML
+      );
     }
   });
 
+
   // =========================================================
-  // 12. IMAGE PREVIEW
+  // 13. CLEAR REPORT
   // =========================================================
+
+  on("clearReport", "click", () => {
+    $("reportForm")?.reset();
+
+    hide("reportResult");
+    hide("downloadReportCard");
+
+    setText("reportFileName", "");
+    setText("reportResult", "");
+
+    latestReportCard = {
+      kind: "",
+      title: "",
+      body: "",
+      date: ""
+    };
+
+    toast("Report form cleared.");
+  });
+
+
+  // =========================================================
+  // 14. IMAGE PREVIEW
+  // =========================================================
+
+  function clearImagePreview() {
+    const preview = $("imagePreview");
+
+    if (activeImageObjectURL) {
+      URL.revokeObjectURL(activeImageObjectURL);
+      activeImageObjectURL = null;
+    }
+
+    if (preview) {
+      preview.removeAttribute("src");
+      preview.classList.add("d-none");
+    }
+  }
 
   on("imageFile", "change", () => {
     const file = $("imageFile")?.files?.[0];
 
-    if (!file) return;
+    if (!file) {
+      clearImagePreview();
+      return;
+    }
 
     if (file.size > 8 * 1024 * 1024) {
       $("imageFile").value = "";
-      return toast("Maximum image size is 8 MB.");
+      clearImagePreview();
+      toast("Maximum image size is 8 MB.");
+      return;
     }
 
     if (!["image/jpeg", "image/png", "image/webp"].includes(file.type)) {
       $("imageFile").value = "";
-      return toast("Choose a JPG, PNG, or WEBP image.");
+      clearImagePreview();
+      toast("Choose a JPG, PNG, or WEBP image.");
+      return;
     }
+
+    clearImagePreview();
 
     const preview = $("imagePreview");
 
     if (preview) {
-      if (preview.dataset.objectUrl) {
-        URL.revokeObjectURL(preview.dataset.objectUrl);
-      }
-
-      const objectUrl = URL.createObjectURL(file);
-
-      preview.src = objectUrl;
-      preview.dataset.objectUrl = objectUrl;
+      activeImageObjectURL = URL.createObjectURL(file);
+      preview.src = activeImageObjectURL;
       preview.classList.remove("d-none");
     }
 
     hide("imageMessage");
+    hide("downloadImageCard");
   });
 
+
   // =========================================================
-  // 13. IMAGE ANALYSIS
+  // 15. IMAGE ANALYSIS
   // =========================================================
 
   on("analyzeImageBtn", "click", async () => {
     const file = $("imageFile")?.files?.[0];
 
     if (!file) {
-      return toast("Choose an image first.");
+      toast("Choose an image first.");
+      return;
     }
 
     const scanType =
@@ -946,14 +1429,26 @@
 
     if (!button || !output) return;
 
-    button.disabled = true;
-    button.innerHTML = `
-      <span class="spinner-border spinner-border-sm"></span>
-      Reviewing image...
+    const normalButtonHTML = `
+      <i class="bi bi-stars"></i>
+      Analyze image
     `;
 
+    setButtonLoading(
+      button,
+      true,
+      "Reviewing image...",
+      normalButtonHTML
+    );
+
     show("imageMessage");
-    output.textContent = "Preparing image analysis...";
+
+    output.innerHTML = `
+      <div class="loading-line">
+        <span class="spinner-border spinner-border-sm"></span>
+        Preparing image analysis...
+      </div>
+    `;
 
     const form = new FormData();
     form.append("file", file);
@@ -965,11 +1460,13 @@
         body: form
       });
 
-      const results = (data.results || [])
+      const results = (
+        Array.isArray(data.results) ? data.results : []
+      )
         .map((item) => {
           const label = typeof item === "string"
             ? item
-            : item.label || item.description;
+            : item?.label || item?.description;
 
           return label
             ? `<li>${escapeHTML(label)}</li>`
@@ -1012,15 +1509,20 @@
         }
 
         <p class="warning-text mb-0">
-          ${escapeHTML(data.notice || "Image analysis is informational only and cannot confirm a medical condition.")}
+          ${escapeHTML(
+            data.notice ||
+            "Image analysis is informational only and cannot confirm a medical condition."
+          )}
         </p>
       `;
 
-      const labels = (data.results || [])
+      const labels = (
+        Array.isArray(data.results) ? data.results : []
+      )
         .map((item) =>
           typeof item === "string"
             ? item
-            : item.label || item.description || ""
+            : item?.label || item?.description || ""
         )
         .filter(Boolean);
 
@@ -1034,7 +1536,7 @@
           `Additional information: ${labels.join("; ")}`,
           `Notice: ${data.notice || ""}`
         ].join("\n"),
-        date: new Date().toLocaleString()
+        date: formatDate()
       };
 
       showDownloadButton("downloadImageCard");
@@ -1043,7 +1545,9 @@
     } catch (error) {
       output.innerHTML = `
         <h3>Image analysis unavailable</h3>
+
         <p>${escapeHTML(error.message)}</p>
+
         <p class="text-muted mb-0">
           No medical diagnosis has been generated.
           Check the Flask server and image analysis configuration.
@@ -1054,53 +1558,144 @@
       toast(error.message);
 
     } finally {
-      button.disabled = false;
-      button.innerHTML = `
-        <i class="bi bi-stars"></i>
-        Analyze image
-      `;
+      setButtonLoading(
+        button,
+        false,
+        "",
+        normalButtonHTML
+      );
     }
   });
 
+
   // =========================================================
-  // 14. CHATBOT
+  // 16. CLEAR IMAGE
   // =========================================================
 
-  const assistantSection = $("assistant-section");
+  on("clearImage", "click", () => {
+    $("imageFile") && ($("imageFile").value = "");
 
-  if (assistantSection && $("chatMount")) {
+    clearImagePreview();
+
+    hide("imageMessage");
+    hide("downloadImageCard");
+
+    setText("imageMessage", "");
+
+    latestReportCard = {
+      kind: "",
+      title: "",
+      body: "",
+      date: ""
+    };
+
+    toast("Image analysis form cleared.");
+  });
+
+
+  
+// =========================================================
+// 17. CHATBOT POPOVER
+// =========================================================
+
+const assistantSection = $("assistant-section");
+const chatMount = $("chatMount");
+
+if (assistantSection && chatMount) {
+
+    // Remove dashboard navigation visibility restrictions.
     assistantSection.removeAttribute("data-view");
-    $("chatMount").appendChild(assistantSection);
+
+    assistantSection.classList.remove(
+        "view-hidden",
+        "d-none"
+    );
+
+    // Move chatbot into the floating popover.
+    chatMount.appendChild(assistantSection);
+
     assistantSection.classList.add("chat-in-popover");
-  }
+}
 
-  function openChat() {
-    show("chatPopover");
-    $("chatLauncher")?.classList.add("opened");
-    $("chatMessage")?.focus();
-  }
 
-  function closeChat() {
+// ---------- Open Chat ----------
+
+function openChat() {
+
+    const popover = $("chatPopover");
+    const launcher = $("chatLauncher");
+    const input = $("chatMessage");
+
+    if (!popover) return;
+
+    popover.classList.remove("d-none");
+
+    launcher?.classList.add("opened");
+
+    launcher?.setAttribute("aria-expanded", "true");
+
+    // Focus input after the popover becomes visible.
+    requestAnimationFrame(() => {
+        if (input) {
+            input.disabled = false;
+            input.removeAttribute("readonly");
+            input.focus();
+        }
+    });
+}
+
+
+// ---------- Close Chat ----------
+
+function closeChat() {
+
     hide("chatPopover");
+
     $("chatLauncher")?.classList.remove("opened");
-  }
 
-  on("chatLauncher", "click", () => {
+    $("chatLauncher")?.setAttribute(
+        "aria-expanded",
+        "false"
+    );
+}
+
+
+// ---------- Launcher Events ----------
+
+on("chatLauncher", "click", () => {
+
     if ($("chatPopover")?.classList.contains("d-none")) {
-      openChat();
+        openChat();
     } else {
-      closeChat();
+        closeChat();
     }
-  });
 
-  on("chatNavLink", "click", (event) => {
+});
+
+
+// ---------- Navigation Events ----------
+
+on("chatNavLink", "click", (event) => {
+
     event.preventDefault();
-    openChat();
-    $("sidebar")?.classList.remove("open");
-  });
 
-  on("assistantJump", "click", openChat);
-  on("closeChat", "click", closeChat);
+    openChat();
+
+    $("sidebar")?.classList.remove("open");
+
+});
+
+
+// ---------- Other Chat Controls ----------
+
+on("assistantJump", "click", openChat);
+
+on("closeChat", "click", closeChat);
+
+
+  // =========================================================
+  // 18. CHAT MESSAGE RENDERING
+  // =========================================================
 
   function appendChat(role, message) {
     const messages = $("chatMessages");
@@ -1110,31 +1705,46 @@
     const bubble = document.createElement("div");
 
     bubble.className =
-      `chat-bubble ${role === "user" ? "user-bubble" : "assistant-bubble"}`;
+      `chat-bubble ${
+        role === "user" ? "user-bubble" : "assistant-bubble"
+      }`;
 
     const avatar = document.createElement("span");
     avatar.className = "chat-avatar";
 
-    avatar.innerHTML = role === "user"
-      ? '<i class="bi bi-person-fill"></i>'
-      : '<i class="bi bi-stars"></i>';
+    const avatarIcon = document.createElement("i");
+
+    avatarIcon.className = role === "user"
+      ? "bi bi-person-fill"
+      : "bi bi-stars";
+
+    avatar.appendChild(avatarIcon);
 
     const content = document.createElement("div");
 
     const name = document.createElement("strong");
-    name.textContent = role === "user" ? "You" : "MediAssist AI";
+
+    name.textContent = role === "user"
+      ? "You"
+      : "HelpLine24/7 Assistant";
 
     const paragraph = document.createElement("p");
     paragraph.textContent = message;
 
     content.append(name, paragraph);
     bubble.append(avatar, content);
-    messages.append(bubble);
+
+    messages.appendChild(bubble);
 
     messages.scrollTop = messages.scrollHeight;
 
     return paragraph;
   }
+
+
+  // =========================================================
+  // 19. CHAT SUBMISSION
+  // =========================================================
 
   on("chatForm", "submit", async (event) => {
     event.preventDefault();
@@ -1171,7 +1781,9 @@
         pending.textContent = [
           data.answer || "No answer was returned.",
           data.notice || ""
-        ].filter(Boolean).join("\n\n");
+        ]
+          .filter(Boolean)
+          .join("\n\n");
       }
 
       loadHistory();
@@ -1179,16 +1791,45 @@
     } catch (error) {
       if (pending) {
         pending.textContent =
-          `The health information assistant is temporarily unavailable. ${error.message}`;
+          "The health information assistant is temporarily unavailable. " +
+          error.message;
       }
+
     } finally {
       button.disabled = false;
       input.focus();
+
+      const messages = $("chatMessages");
+
+      if (messages) {
+        messages.scrollTop = messages.scrollHeight;
+      }
     }
   });
 
+
   // =========================================================
-  // 15. PROFILE MENU
+  // 20. CLEAR CHAT
+  // =========================================================
+
+  on("clearChat", "click", () => {
+    const messages = $("chatMessages");
+
+    if (!messages) return;
+
+    messages.replaceChildren();
+
+    appendChat(
+      "assistant",
+      "Hello! I'm your HelpLine24/7 health information assistant. You can describe your health concern in natural language. I can provide general information, but I cannot diagnose or prescribe medicines."
+    );
+
+    toast("Chat conversation cleared.");
+  });
+
+
+  // =========================================================
+  // 21. PROFILE MENU
   // =========================================================
 
   on("profileButton", "click", () => {
@@ -1205,19 +1846,26 @@
   document.addEventListener("click", (event) => {
     if (!event.target.closest(".profile-wrap")) {
       hide("profileMenu");
-      $("profileButton")?.setAttribute("aria-expanded", "false");
+
+      $("profileButton")?.setAttribute(
+        "aria-expanded",
+        "false"
+      );
     }
   });
 
+
   // =========================================================
-  // 16. PROFILE EDIT
+  // 22. PROFILE EDIT
   // =========================================================
 
   const profileModal = $("profileModal");
 
   async function openProfile() {
     hide("profileMenu");
+
     setText("profileFeedback", "Loading profile...");
+
     show("profileModal");
 
     try {
@@ -1234,7 +1882,9 @@
       };
 
       Object.entries(map).forEach(([key, id]) => {
-        if ($(id)) $(id).value = data[key] || "";
+        if ($(id)) {
+          $(id).value = data[key] || "";
+        }
       });
 
       setText("profileFeedback", "");
@@ -1261,6 +1911,20 @@
     }
   });
 
+  document.addEventListener("keydown", (event) => {
+    if (
+      event.key === "Escape" &&
+      !profileModal?.classList.contains("d-none")
+    ) {
+      closeProfile();
+    }
+  });
+
+
+  // =========================================================
+  // 23. SAVE PROFILE
+  // =========================================================
+
   on("profileForm", "submit", async (event) => {
     event.preventDefault();
 
@@ -1269,6 +1933,7 @@
     if (!button) return;
 
     button.disabled = true;
+
     setText("profileFeedback", "Saving...");
 
     const payload = Object.fromEntries(
@@ -1286,20 +1951,28 @@
 
       const profile = data.profile || {};
 
-      setText("profileFeedback", data.message || "Profile updated.");
+      setText(
+        "profileFeedback",
+        data.message || "Profile updated."
+      );
 
       setText("profileNameTop", profile.name);
-      setText("profileInitial", profile.name?.slice(0, 1).toUpperCase());
+
+      setText(
+        "profileInitial",
+        profile.name?.slice(0, 1).toUpperCase()
+      );
 
       setText("profileMenuName", profile.name);
       setText("profileMenuEmail", profile.email);
 
-      document.querySelectorAll(".user-details strong").forEach((el) => {
-        el.textContent = profile.name || "";
+      document.querySelectorAll(".user-details strong").forEach((element) => {
+        element.textContent = profile.name || "";
       });
 
-      document.querySelectorAll(".user-avatar").forEach((el) => {
-        el.textContent = profile.name?.slice(0, 1).toUpperCase() || "";
+      document.querySelectorAll(".user-avatar").forEach((element) => {
+        element.textContent =
+          profile.name?.slice(0, 1).toUpperCase() || "";
       });
 
       const welcome = document.querySelector(".welcome-row h1");
@@ -1309,35 +1982,39 @@
           document.createTextNode(`Welcome back, ${profile.name} `)
         );
 
-        const wave = document.createElement("span");
-        wave.className = "wave";
-        wave.textContent = "✦";
+        const decoration = document.createElement("span");
+        decoration.className = "wave";
+        decoration.textContent = "✦";
 
-        welcome.append(wave);
+        welcome.appendChild(decoration);
       }
 
       toast("Profile updated.");
 
-      setTimeout(closeProfile, 900);
+      window.setTimeout(closeProfile, 900);
 
     } catch (error) {
       setText("profileFeedback", error.message);
+
     } finally {
       button.disabled = false;
     }
   });
 
+
   // =========================================================
-  // 17. DOWNLOAD PDF CARE CARD
+  // 24. DOWNLOAD PDF CARE CARD
   // =========================================================
 
   function downloadCareCard() {
     if (!latestReportCard.body) {
-      return toast("Complete an analysis first to create a report card.");
+      toast("Complete an analysis first to create a report card.");
+      return;
     }
 
     if (!window.jspdf?.jsPDF) {
-      return toast("PDF library unavailable. Check your internet connection.");
+      toast("PDF library unavailable. Check your internet connection.");
+      return;
     }
 
     const { jsPDF } = window.jspdf;
@@ -1349,8 +2026,11 @@
 
     const left = 17;
     const width = 176;
+    const pageBottom = 275;
+
     let y = 19;
 
+    // Header
     doc.setFillColor(37, 99, 235);
     doc.roundedRect(13, 11, 184, 24, 4, 4, "F");
 
@@ -1371,6 +2051,7 @@
 
     y = 46;
 
+    // Report title
     doc.setTextColor(30, 38, 62);
     doc.setFont("helvetica", "bold");
     doc.setFontSize(14);
@@ -1383,18 +2064,20 @@
     doc.text(titleLines, left, y);
     y += titleLines.length * 7 + 5;
 
+    // Date
     doc.setFont("helvetica", "normal");
     doc.setFontSize(9);
     doc.setTextColor(95, 103, 125);
 
     doc.text(
-      `Generated: ${latestReportCard.date || new Date().toLocaleString()}`,
+      `Generated: ${latestReportCard.date || formatDate()}`,
       left,
       y
     );
 
     y += 10;
 
+    // Report body
     doc.setTextColor(38, 45, 65);
     doc.setFontSize(10);
 
@@ -1404,7 +2087,7 @@
     );
 
     bodyLines.forEach((line) => {
-      if (y > 265) {
+      if (y > pageBottom) {
         doc.addPage();
         y = 20;
       }
@@ -1413,7 +2096,8 @@
       y += 5;
     });
 
-    if (y > 265) {
+    // Clinician section
+    if (y > 250) {
       doc.addPage();
       y = 20;
     }
@@ -1446,7 +2130,7 @@
     );
 
     noteLines.forEach((line) => {
-      if (y > 270) {
+      if (y > pageBottom) {
         doc.addPage();
         y = 20;
       }
@@ -1464,7 +2148,7 @@
     ];
 
     blankLines.forEach((line) => {
-      if (y > 275) {
+      if (y > pageBottom) {
         doc.addPage();
         y = 20;
       }
@@ -1473,7 +2157,7 @@
       y += 9;
     });
 
-    if (y > 275) {
+    if (y > pageBottom) {
       doc.addPage();
       y = 20;
     }
@@ -1497,48 +2181,13 @@
   on("downloadReportCard", "click", downloadCareCard);
   on("downloadImageCard", "click", downloadCareCard);
 
-  // =========================================================
-  // 18. AI MODEL STATUS
-  // =========================================================
-
-  async function loadModelStatus() {
-    try {
-      const data = await requestJSON("/api/model-status");
-
-      console.info("MediAssist AI service status:", data);
-
-      const statusElement = $("modelStatus");
-
-      if (statusElement) {
-        statusElement.textContent = data.token_configured
-          ? "AI service configured"
-          : "AI service configuration required";
-
-        statusElement.classList.toggle(
-          "text-success",
-          Boolean(data.token_configured)
-        );
-
-        statusElement.classList.toggle(
-          "text-danger",
-          !data.token_configured
-        );
-      }
-
-    } catch (error) {
-      console.warn("Model status unavailable:", error.message);
-
-      if ($("modelStatus")) {
-        $("modelStatus").textContent = "Service status unavailable";
-      }
-    }
-  }
 
   // =========================================================
-  // 19. INITIALIZE DASHBOARD
+  // 25. INITIALIZE DASHBOARD
   // =========================================================
+  // Internal model-status endpoint intentionally not called.
+  // Normal users do not need to see model configuration details.
 
-  loadModelStatus();
   loadHistory();
 
 })();
