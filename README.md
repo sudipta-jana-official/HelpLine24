@@ -1,4 +1,4 @@
-# HelpLine 24/7 / MediAssist AI
+# HelpLine 24/7
 
 A Flask-based educational health-information prototype. The application provides account authentication, a focused dashboard, conversational symptom information, medical-report summarization, non-diagnostic image descriptions, a health-information chatbot, disease-topic lookup, editable profile details, and activity history.
 
