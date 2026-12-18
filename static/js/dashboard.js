@@ -25,6 +25,54 @@
     if ($(id)) $(id).textContent = value ?? "";
   };
 
+  // Medication guidance is displayed only when the API explicitly returns it.
+  // The UI never invents a drug, dose, or individualized schedule.
+  const getMedicationGuidance = (data) => {
+    const items = data?.medication_guidance || data?.medication_suggestions;
+    if (!Array.isArray(items)) return [];
+
+    return items.map((item) => {
+      if (typeof item === "string") {
+        return { name: item, purpose: "", pros: [], cons: [], timing: "" };
+      }
+      if (!item || typeof item !== "object") return null;
+      const asList = (value) => Array.isArray(value)
+        ? value.filter(Boolean).map(String)
+        : (value ? [String(value)] : []);
+      return {
+        name: item.name || item.medicine_name || item.title || "Medication information",
+        purpose: item.purpose || item.use || "",
+        pros: asList(item.pros || item.benefits),
+        cons: asList(item.cons || item.risks || item.side_effects),
+        timing: item.timing || item.when_to_take || "Follow the product label or a clinician's instructions; no individual schedule is provided.",
+        caution: item.caution || item.warnings || "Check allergies, existing conditions, pregnancy status, and interactions with a pharmacist or clinician.",
+        source: item.source || item.review_status || "General information; not a prescription"
+      };
+    }).filter(Boolean);
+  };
+
+  const renderMedicationGuidance = (items) => {
+    if (!Array.isArray(items) || !items.length) return "";
+    return `
+      <section class="medication-guidance-panel mt-3" aria-label="Medication information">
+        <h5><i class="bi bi-capsule"></i> Medication information</h5>
+        <p class="small text-muted">General options related to the reported concern. This is not a prescription.</p>
+        ${items.map((item) => `
+          <article class="medication-guidance-item mb-3">
+            <h6>${escapeHTML(item.name)}</h6>
+            ${item.purpose ? `<p><strong>Common use:</strong> ${escapeHTML(item.purpose)}</p>` : ""}
+            ${item.pros.length ? `<p class="mb-1"><strong>Potential benefits:</strong></p><ul>${item.pros.map((v) => `<li>${escapeHTML(v)}</li>`).join("")}</ul>` : ""}
+            ${item.cons.length ? `<p class="mb-1"><strong>Possible risks / side effects:</strong></p><ul>${item.cons.map((v) => `<li>${escapeHTML(v)}</li>`).join("")}</ul>` : ""}
+            <p><strong>Timing:</strong> ${escapeHTML(item.timing)}</p>
+            <p><strong>Precautions:</strong> ${escapeHTML(item.caution)}</p>
+            <p class="small text-muted mb-0"><strong>Information status:</strong> ${escapeHTML(item.source)}</p>
+          </article>
+        `).join("")}
+        <p class="small text-danger mb-0"><strong>Safety disclaimer:</strong> Do not start, stop, combine, or change a medicine or dose based only on this AI output. Confirm suitability and exact dose/timing with a qualified clinician or pharmacist, especially for children, pregnancy, chronic illness, allergies, or other medicines.</p>
+      </section>
+    `;
+  };
+
   const show = (id) => $(id)?.classList.remove("d-none");
   const hide = (id) => $(id)?.classList.add("d-none");
 
@@ -117,6 +165,7 @@
   let symptomRequestId = 0;
   // Store the latest English prediction for translation.
   let latestPredictionData = null;
+  let latestSymptomPayload = null;
   let translationRequestId = 0;
   let reportTranslationData = null;
   let imageTranslationData = null;
@@ -673,6 +722,7 @@
     const currentRequestId = ++symptomRequestId;
     // Reset previous translation when a new prediction starts.
     latestPredictionData = null;
+    latestSymptomPayload = null;
     translationRequestId++;
     hide("predictionTranslationControls");
     hide("translatedPredictionResult");
@@ -728,20 +778,22 @@
     `;
 
     try {
+      latestSymptomPayload = {
+        symptoms: symptoms + (
+          extra ? ` Additional context: ${extra}` : ""
+        ),
+        severity: $("severity")?.value || "",
+        duration: $("duration")?.value || "",
+        context,
+        department: $("departmentKey")?.value || "general"
+      };
+
       const data = await requestJSON("/api/predict-symptoms", {
         method: "POST",
         headers: {
           "Content-Type": "application/json"
         },
-        body: JSON.stringify({
-          symptoms: symptoms + (
-            extra ? ` Additional context: ${extra}` : ""
-          ),
-          severity: $("severity")?.value || "",
-          duration: $("duration")?.value || "",
-          context,
-          department: $("departmentKey")?.value || "general"
-        })
+        body: JSON.stringify(latestSymptomPayload)
       });
 
       // Ignore response if the form was cleared or a newer request started.
@@ -774,18 +826,61 @@
         .map((item) => `<li>${escapeHTML(item)}</li>`)
         .join("");
 
-      const questions = (Array.isArray(data.follow_up_questions)
-        ? data.follow_up_questions
-        : [])
-        .map((item) => `<li>${escapeHTML(item)}</li>`)
-        .join("");
+      const questions = Array.isArray(data.follow_up_questions)
+        ? data.follow_up_questions.slice(0, 3)
+        : [];
+      const medicationGuidance = getMedicationGuidance(data);
+      const medicationHTML = renderMedicationGuidance(medicationGuidance);
+
+      const followUpHTML = questions.length
+        ? `
+          <section class="followup-panel" aria-label="Follow-up questions">
+            <h5><i class="bi bi-chat-square-text"></i> Follow-up questions</h5>
+            <p class="followup-intro">
+              Please answer these questions together. Submit once for your final analysis.
+            </p>
+
+            <form id="followupCombinedForm">
+              ${questions.map((question, index) => {
+                const questionText = typeof question === "string"
+                  ? question
+                  : (question?.question || question?.label || "");
+
+                return `
+                  <div class="mb-3">
+                    <label class="followup-question" for="followupAnswer${index}">
+                      ${index + 1}. ${escapeHTML(questionText)}
+                    </label>
+                    <textarea
+                      id="followupAnswer${index}"
+                      class="form-control custom-input"
+                      rows="2"
+                      maxlength="1200"
+                      data-question="${escapeHTML(questionText)}"
+                      required
+                      placeholder="Write your answer..."
+                    ></textarea>
+                  </div>
+                `;
+              }).join("")}
+
+              <button type="submit" id="followupCombinedBtn"
+                class="btn-secondary-action">
+                <i class="bi bi-send"></i> Submit All Answers
+              </button>
+
+              <div id="followupCombinedResponse"
+                class="followup-response d-none"
+                aria-live="polite"></div>
+            </form>
+          </section>
+        `
+        : "";
 
       result.innerHTML = `
         <h3>
           <i class="bi bi-stars"></i>
-          ${escapeHTML(
-            data.headline || "Symptom exploration completed"
-          )}
+          ${escapeHTML(data.headline || "Symptom exploration completed")}
         </h3>
 
         ${
@@ -830,28 +925,9 @@
             : ""
         }
 
-        ${
-          Array.isArray(data.follow_up_questions) && data.follow_up_questions.length
-            ? `
-              <section class="followup-panel" aria-label="Follow-up questions">
-                <h5><i class="bi bi-chat-square-text"></i> Follow-up questions</h5>
-                <p class="followup-intro">Answer any question below. MediAssist will consider your answer with the original symptom information.</p>
-                ${data.follow_up_questions.map((question, index) => {
-                  const questionText = typeof question === "string" ? question : (question?.question || question?.label || "");
-                  return `
-                    <form class="followup-answer-form" data-question="${escapeHTML(questionText)}">
-                      <label class="followup-question" for="followupAnswer${index}">${index + 1}. ${escapeHTML(questionText)}</label>
-                      <div class="followup-answer-row">
-                        <textarea id="followupAnswer${index}" class="form-control custom-input" rows="2" maxlength="1200" required placeholder="Type your answer here..."></textarea>
-                        <button type="submit" class="btn-secondary-action"><i class="bi bi-send"></i> Send answer</button>
-                      </div>
-                      <div class="followup-response d-none" aria-live="polite"></div>
-                    </form>`;
-                }).join("")}
-              </section>
-            `
-            : ""
-        }
+        ${medicationHTML}
+
+        ${followUpHTML}
 
         ${
           data.seek_care
@@ -901,7 +977,8 @@
         date: data.report_meta?.generated_at || formatDate(),
         meta: data.report_meta || {},
         recommendations: data.recommendations || data.self_care || [],
-        futurePrecautions: data.future_precautions || []
+        futurePrecautions: data.future_precautions || [],
+        medicationGuidance
       };
 
       showDownloadButton("downloadSymptomCard");
@@ -1108,17 +1185,6 @@
 
   const reportInput = $("reportFile");
   const reportDrop = $("reportDrop");
-
-  reportDrop?.addEventListener("click", (event) => {
-    if (
-      event.target.closest("button") ||
-      event.target.closest("a")
-    ) {
-      return;
-    }
-
-    reportInput?.click();
-  });
 
   reportDrop?.addEventListener("dragover", (event) => {
     event.preventDefault();
@@ -1733,48 +1799,167 @@ on("closeChat", "click", closeChat);
 
 
   // =========================================================
-  // FOLLOW-UP QUESTION ANSWERS (DASHBOARD ONLY)
+  // COMBINED FOLLOW-UP SUBMISSION
   // =========================================================
 
   $("predictionResult")?.addEventListener("submit", async (event) => {
-    const form = event.target.closest(".followup-answer-form");
+    const form = event.target.closest("#followupCombinedForm");
     if (!form) return;
+
     event.preventDefault();
 
-    const question = form.dataset.question || "";
-    const answerInput = form.querySelector("textarea");
-    const submitButton = form.querySelector('button[type="submit"]');
-    const responseBox = form.querySelector(".followup-response");
-    const answer = answerInput?.value.trim();
-    if (!question || !answer || !responseBox || !submitButton) return;
+    const button = $("followupCombinedBtn");
+    const responseBox = $("followupCombinedResponse");
+    const answerFields = [...form.querySelectorAll("textarea[data-question]")];
 
-    const originalButton = submitButton.innerHTML;
-    setButtonLoading(submitButton, true, "Sending...", originalButton);
+    if (!button || !responseBox || !answerFields.length) return;
+
+    const answers = answerFields.map((field) => ({
+      question: field.dataset.question || "",
+      answer: field.value.trim()
+    }));
+
+    if (answers.some((item) => !item.answer)) {
+      toast("Please answer all follow-up questions.");
+      answerFields.find((field) => !field.value.trim())?.focus();
+      return;
+    }
+
+    const originalHTML = button.innerHTML;
+    button.disabled = true;
+    answerFields.forEach((field) => { field.disabled = true; });
+
+    setButtonLoading(button, true, "Analyzing answers...", originalHTML);
+
     responseBox.classList.remove("d-none");
-    responseBox.innerHTML = `<div class="loading-line"><span class="spinner-border spinner-border-sm"></span> Reviewing your answer...</div>`;
+    responseBox.innerHTML = `
+      <div class="loading-line">
+        <span class="spinner-border spinner-border-sm"></span>
+        Preparing your final analysis...
+      </div>
+    `;
 
     try {
-      const previous = latestPredictionData || {};
-      const prompt = [
-        "The user is answering a follow-up question from a symptom information report.",
-        `Original symptom context: ${$("symptoms")?.value.trim() || "Not available"}`,
-        `Previous AI explanation: ${previous.explanation || "Not available"}`,
-        `Follow-up question: ${question}`,
-        `User answer: ${answer}`,
-        "Respond to the answer in clear language. Do not diagnose or prescribe. If the answer suggests an emergency, advise immediate emergency care."
-      ].join("\n");
+      const basePayload = latestSymptomPayload || {
+        symptoms: $("symptoms")?.value.trim() || "",
+        severity: $("severity")?.value || "",
+        duration: $("duration")?.value || "",
+        context: [...document.querySelectorAll('input[name="context"]:checked')]
+          .map((element) => element.value),
+        department: $("departmentKey")?.value || "general"
+      };
 
-      const data = await requestJSON("/api/chat", {
+      if (!basePayload.symptoms || basePayload.symptoms.trim().length < 8) {
+        throw new Error("The original symptom description is missing. Please run the symptom analysis again.");
+      }
+
+      const data = await requestJSON("/api/predict-symptoms", {
         method: "POST",
-        headers: {"Content-Type": "application/json"},
-        body: JSON.stringify({message: prompt})
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          ...basePayload,
+          follow_up_answers: answers
+        })
       });
-      responseBox.innerHTML = `<strong><i class="bi bi-chat-left-text"></i> MediAssist response</strong><p>${escapeHTML(data.answer || "No answer was returned.")}</p>${data.notice ? `<small>${escapeHTML(data.notice)}</small>` : ""}`;
-      answerInput.disabled = true;
-      submitButton.disabled = true;
+
+      // This is the final analysis; do not offer another follow-up round.
+      data.follow_up_questions = [];
+      latestPredictionData = data;
+
+      const getLabels = (items) => (Array.isArray(items) ? items : [])
+        .map((item) => typeof item === "string"
+          ? item
+          : (item?.label || item?.description || ""))
+        .filter(Boolean);
+
+      const causes = getLabels(data.possible_causes?.length
+        ? data.possible_causes
+        : data.results);
+      const selfCareItems = getLabels(data.self_care);
+      const futureItems = getLabels(data.future_precautions);
+      const medicationGuidance = getMedicationGuidance(data);
+      const medicationHTML = renderMedicationGuidance(medicationGuidance);
+
+      responseBox.innerHTML = `
+        <h5><i class="bi bi-check-circle"></i> Final analysis</h5>
+        ${data.headline ? `<h6>${escapeHTML(data.headline)}</h6>` : ""}
+        <p>${escapeHTML(data.explanation || "The final analysis has been completed.")}</p>
+
+        ${
+          causes.length
+            ? `<strong>Possible explanations to discuss with a clinician</strong>
+               <ul>${causes.map((item) => `<li>${escapeHTML(item)}</li>`).join("")}</ul>`
+            : ""
+        }
+
+        ${
+          selfCareItems.length
+            ? `<strong>Current suggestions</strong>
+               <ul>${selfCareItems.map((item) => `<li>${escapeHTML(item)}</li>`).join("")}</ul>`
+            : ""
+        }
+
+        ${
+          futureItems.length
+            ? `<strong>Future precautions</strong>
+               <ul>${futureItems.map((item) => `<li>${escapeHTML(item)}</li>`).join("")}</ul>`
+            : ""
+        }
+
+        ${medicationHTML}
+
+        ${
+          data.seek_care
+            ? `<p><strong>When to seek medical care:</strong> ${escapeHTML(data.seek_care)}</p>`
+            : ""
+        }
+
+        <p class="mb-0 text-muted">
+          ${escapeHTML(data.notice || "This information is educational and is not a medical diagnosis.")}
+        </p>
+      `;
+
+      // Refresh the report card with the final answer-aware analysis.
+      const finalSymptoms = basePayload.symptoms;
+      const finalDepartment = departmentData[basePayload.department]?.title || "General health";
+
+      latestReportCard = {
+        ...latestReportCard,
+        kind: "Final symptom exploration",
+        title: `${finalDepartment} — final exploratory report`,
+        body: [
+          `Symptoms and context: ${finalSymptoms}`,
+          `Severity: ${basePayload.severity || "Not provided"}`,
+          `Duration: ${basePayload.duration || "Not provided"}`,
+          `Follow-up answers considered: ${answers.length}`,
+          `Possible explanations: ${causes.join("; ") || "Not returned"}`,
+          `Final explanation: ${data.explanation || "Not available"}`,
+          `When to seek care: ${data.seek_care || "Not specified"}`,
+          `Notice: ${data.notice || "Informational only; not a diagnosis."}`
+        ].join("\n"),
+        date: data.report_meta?.generated_at || formatDate(),
+        meta: data.report_meta || latestReportCard.meta || {},
+        recommendations: data.recommendations || selfCareItems,
+        futurePrecautions: futureItems,
+        medicationGuidance
+      };
+
+      showDownloadButton("downloadSymptomCard");
+      loadHistory();
+
+      // Lock the form only after the server successfully returns the final analysis.
+      answerFields.forEach((field) => { field.disabled = true; });
+      button.disabled = true;
+      button.innerHTML = `<i class="bi bi-check-circle"></i> Submitted`;
+
     } catch (error) {
-      responseBox.innerHTML = `<p class="translation-error">${escapeHTML(error.message)}</p>`;
-      setButtonLoading(submitButton, false, "", originalButton);
+      answerFields.forEach((field) => { field.disabled = false; });
+      button.disabled = false;
+      setButtonLoading(button, false, "", originalHTML);
+      responseBox.innerHTML = `
+        <p class="translation-error">${escapeHTML(error.message)}</p>
+      `;
+      toast(error.message);
     }
   });
 
@@ -2054,208 +2239,197 @@ on("closeChat", "click", closeChat);
     }
 
     const { jsPDF } = window.jspdf;
-
-    const doc = new jsPDF({
-      unit: "mm",
-      format: "a4"
-    });
+    const doc = new jsPDF({ unit: "mm", format: "a4" });
 
     const left = 17;
     const width = 176;
-    const pageBottom = 275;
-
+    const pageBottom = 278;
     let y = 19;
 
-    // Header
-    doc.setFillColor(37, 99, 235);
-    doc.roundedRect(13, 11, 184, 24, 4, 4, "F");
+    const ensureSpace = (needed = 8) => {
+      if (y + needed > pageBottom) {
+        doc.addPage();
+        y = 20;
+      }
+    };
 
+    const addParagraph = (text, options = {}) => {
+      const value = String(text ?? "").trim();
+      if (!value) return;
+
+      const fontSize = options.fontSize || 9;
+      const lineHeight = options.lineHeight || 4.8;
+
+      doc.setFont("helvetica", options.bold ? "bold" : "normal");
+      doc.setFontSize(fontSize);
+      doc.setTextColor(...(options.color || [48, 55, 72]));
+
+      const lines = doc.splitTextToSize(value, width);
+      lines.forEach((line) => {
+        ensureSpace(lineHeight + 1);
+        doc.text(line, left, y);
+        y += lineHeight;
+      });
+    };
+
+    const addSection = (heading, content) => {
+      if (!content) return;
+      ensureSpace(15);
+      y += 3;
+      doc.setFont("helvetica", "bold");
+      doc.setFontSize(10);
+      doc.setTextColor(37, 99, 235);
+      doc.text(String(heading), left, y);
+      y += 6;
+      addParagraph(content, { fontSize: 9, lineHeight: 4.8 });
+    };
+
+    const addList = (heading, items) => {
+      const values = (Array.isArray(items) ? items : [])
+        .map((item) => typeof item === "string"
+          ? item
+          : (item?.label || item?.description || ""))
+        .filter(Boolean);
+
+      if (!values.length) return;
+
+      ensureSpace(16);
+      y += 3;
+      doc.setFont("helvetica", "bold");
+      doc.setFontSize(10);
+      doc.setTextColor(37, 99, 235);
+      doc.text(heading, left, y);
+      y += 6;
+
+      values.forEach((item) => {
+        addParagraph(`- ${item}`, { fontSize: 9, lineHeight: 4.8 });
+      });
+    };
+
+    const addMedicationSection = (items) => {
+      if (!Array.isArray(items) || !items.length) return;
+      ensureSpace(18);
+      y += 3;
+      doc.setFont("helvetica", "bold");
+      doc.setFontSize(10);
+      doc.setTextColor(37, 99, 235);
+      doc.text("MEDICATION INFORMATION (NOT A PRESCRIPTION)", left, y);
+      y += 6;
+
+      items.forEach((item, index) => {
+        ensureSpace(18);
+        addParagraph(`${index + 1}. ${item.name || "Medication information"}`, { bold: true, fontSize: 9.5 });
+        if (item.purpose) addParagraph(`Common use: ${item.purpose}`);
+        if (item.pros?.length) addParagraph(`Potential benefits: ${item.pros.join("; ")}`);
+        if (item.cons?.length) addParagraph(`Possible risks / side effects: ${item.cons.join("; ")}`);
+        addParagraph(`Timing: ${item.timing || "Follow the product label or clinician's instructions; no individual schedule is provided."}`);
+        if (item.caution) addParagraph(`Precautions: ${item.caution}`);
+        if (item.source) addParagraph(`Information status: ${item.source}`, { fontSize: 8, color: [105, 112, 130] });
+        y += 2;
+      });
+
+      addParagraph(
+        "Safety disclaimer: Do not start, stop, combine, or change a medicine or dose based only on this AI output. Confirm suitability and exact dose/timing with a qualified clinician or pharmacist, especially for children, pregnancy, chronic illness, allergies, or other medicines.",
+        { fontSize: 8, color: [125, 55, 55] }
+      );
+    };
+
+    // Branded header.
+    doc.setFillColor(37, 99, 235);
+    doc.roundedRect(13, 11, 184, 25, 4, 4, "F");
     doc.setTextColor(255, 255, 255);
     doc.setFont("helvetica", "bold");
     doc.setFontSize(18);
-
-    doc.text("HelpLine 24/7 - MediAssist AI", left, 21);
-
+    doc.text("HelpLine 24/7", left, 21);
     doc.setFont("helvetica", "normal");
-    doc.setFontSize(9);
-
-    doc.text(
-      "Personal health information card - Not a diagnosis or prescription",
-      left,
-      28
-    );
+    doc.setFontSize(8.5);
+    doc.text("MediAssist AI | Personal Health Information Report", left, 29);
 
     y = 46;
-
-    // Report title
     doc.setTextColor(30, 38, 62);
     doc.setFont("helvetica", "bold");
     doc.setFontSize(14);
-
     const titleLines = doc.splitTextToSize(
-      latestReportCard.title || latestReportCard.kind,
+      latestReportCard.title || latestReportCard.kind || "Health report",
       width
     );
-
     doc.text(titleLines, left, y);
-    y += titleLines.length * 7 + 5;
+    y += titleLines.length * 6 + 2;
 
-    // Date
-    doc.setFont("helvetica", "normal");
-    doc.setFontSize(9);
-    doc.setTextColor(95, 103, 125);
+    addParagraph(`Generated: ${latestReportCard.date || formatDate()}`, {
+      fontSize: 8,
+      color: [105, 112, 130]
+    });
 
-    doc.text(
-      `Generated: ${latestReportCard.date || formatDate()}`,
-      left,
-      y
-    );
-
-    y += 10;
-
-    // Patient and report identification (only fields present in backend metadata).
+    // Patient / report metadata, only when supplied by the server.
     const meta = latestReportCard.meta || {};
     const patient = meta.patient || {};
-    const identityLines = [
+    const identity = [
       meta.report_id ? `Report ID: ${meta.report_id}` : "",
       patient.name ? `Patient: ${patient.name}` : "",
       patient.email ? `Email: ${patient.email}` : "",
       meta.department ? `Department: ${meta.department}` : "",
       meta.filename ? `Uploaded file: ${meta.filename}` : ""
     ].filter(Boolean);
-    if (identityLines.length) {
-      doc.setFont("helvetica", "bold");
-      doc.setFontSize(10);
-      doc.setTextColor(38, 45, 65);
-      doc.text("Patient information", left, y);
-      y += 6;
-      doc.setFont("helvetica", "normal");
-      doc.setFontSize(9);
-      identityLines.forEach((line) => {
-        const wrapped = doc.splitTextToSize(line, width);
-        wrapped.forEach((part) => {
-          if (y > pageBottom) { doc.addPage(); y = 20; }
-          doc.text(part, left, y); y += 5;
-        });
-      });
-      y += 4;
+
+    if (identity.length) {
+      addSection("PATIENT & REPORT INFORMATION", identity.join("\n"));
     }
 
-    // Report body
-    doc.setTextColor(38, 45, 65);
-    doc.setFontSize(10);
+    // Convert the saved report body into readable labelled sections.
+    const rawLines = String(latestReportCard.body || "")
+      .split(/\r?\n/)
+      .map((line) => line.trim())
+      .filter(Boolean);
 
-    const bodyLines = doc.splitTextToSize(
-      latestReportCard.body,
-      width
-    );
-
-    bodyLines.forEach((line) => {
-      if (y > pageBottom) {
-        doc.addPage();
-        y = 20;
+    rawLines.forEach((line) => {
+      const separator = line.indexOf(":");
+      if (separator > 0 && separator < 45) {
+        addSection(line.slice(0, separator).trim(), line.slice(separator + 1).trim());
+      } else {
+        addParagraph(line);
       }
-      doc.text(line, left, y);
-      y += 5;
     });
 
-    const addPdfList = (heading, items) => {
-      if (!Array.isArray(items) || !items.length) return;
-      if (y > pageBottom - 18) { doc.addPage(); y = 20; }
-      y += 4;
-      doc.setFont("helvetica", "bold");
-      doc.setFontSize(10);
-      doc.text(heading, left, y);
-      y += 6;
-      doc.setFont("helvetica", "normal");
-      doc.setFontSize(9);
-      items.forEach((item) => {
-        const lines = doc.splitTextToSize(`- ${String(item)}`, width);
-        lines.forEach((line) => {
-          if (y > pageBottom) { doc.addPage(); y = 20; }
-          doc.text(line, left, y); y += 5;
-        });
-      });
-    };
-    addPdfList("Current recommendations", latestReportCard.recommendations);
-    addPdfList("Future precautions", latestReportCard.futurePrecautions);
+    addList("CURRENT RECOMMENDATIONS / GENERAL NEXT STEPS", latestReportCard.recommendations);
+    addList("FUTURE PRECAUTIONS", latestReportCard.futurePrecautions);
+    addMedicationSection(latestReportCard.medicationGuidance);
 
-    // Follow-up questions and their answers intentionally remain dashboard-only.
-
-    // Clinician section
-    if (y > 250) {
-      doc.addPage();
-      y = 20;
-    }
-
-    y += 8;
-
+    // Keep a clinician-completed area; never generate medication instructions.
+    ensureSpace(48);
+    y += 7;
     doc.setDrawColor(220, 224, 236);
     doc.line(left, y, left + width, y);
-
-    y += 9;
-
-    doc.setFont("helvetica", "bold");
-    doc.setFontSize(11);
-    doc.setTextColor(38, 45, 65);
-
-    doc.text(
-      "Clinician-confirmed care plan / requirements",
-      left,
-      y
-    );
-
     y += 8;
 
-    doc.setFont("helvetica", "normal");
-    doc.setFontSize(9);
-
-    const noteLines = doc.splitTextToSize(
-      "Complete this section with your clinician or pharmacist. No medicines are prescribed by this AI report.",
-      width
+    addParagraph("CLINICIAN-CONFIRMED CARE PLAN / REQUIREMENTS", {
+      bold: true,
+      fontSize: 10
+    });
+    addParagraph(
+      "Complete this section with a qualified clinician or pharmacist. This AI report does not prescribe medicines.",
+      { fontSize: 8.5 }
     );
 
-    noteLines.forEach((line) => {
-      if (y > pageBottom) {
-        doc.addPage();
-        y = 20;
-      }
-
-      doc.text(line, left, y);
-      y += 5;
+    [
+      "Medicine / supply: __________________________________________",
+      "Instructions from clinician: _________________________________",
+      "Follow-up / tests: ___________________________________________"
+    ].forEach((line) => {
+      ensureSpace(10);
+      addParagraph(line, { fontSize: 8.5 });
+      y += 3;
     });
 
-    y += 7;
-
-    const blankLines = [
-      "Medicine / supply: ______________________________",
-      "Instructions: ___________________________________",
-      "Follow-up / tests: _______________________________"
-    ];
-
-    blankLines.forEach((line) => {
-      if (y > pageBottom) {
-        doc.addPage();
-        y = 20;
-      }
-
-      doc.text(line, left, y);
-      y += 9;
-    });
-
-    if (y > pageBottom) {
-      doc.addPage();
-      y = 20;
-    }
-
-    doc.setFontSize(8);
-    doc.setTextColor(125, 125, 140);
-
-    doc.text(
-      "For emergencies in India, call 112 or seek immediate professional care.",
-      left,
-      y + 5,
-      { maxWidth: width }
+    ensureSpace(12);
+    y += 3;
+    addParagraph(
+      "Emergency in India: call 112 or seek immediate professional care.",
+      { bold: true, fontSize: 8, color: [125, 55, 55] }
+    );
+    addParagraph(
+      "Disclaimer: This document is for general information only. It is not a medical diagnosis, prescription, or substitute for professional assessment.",
+      { fontSize: 7.5, color: [115, 120, 132] }
     );
 
     doc.save(

@@ -31,7 +31,7 @@ if os.environ.get("RENDER") and app.config["SECRET_KEY"] == "change-this-dev-sec
 app.config["SESSION_COOKIE_SECURE"] = bool(os.environ.get("RENDER"))
 app.config["SESSION_COOKIE_HTTPONLY"] = True
 app.config["SESSION_COOKIE_SAMESITE"] = "Lax"
-app.config["MAX_CONTENT_LENGTH"] = 8 * 1024 * 1024
+app.config["MAX_CONTENT_LENGTH"] = 10 * 1024 * 1024  # Multipart overhead + one 8 MB upload
 GEMINI_API_KEY = os.environ.get("GOOGLE_API_KEY", "").strip()
 GEMINI_MODEL = os.environ.get("GEMINI_MODEL", "gemini-3.5-flash-lite").strip()
 GEMINI_API_BASE = "https://generativelanguage.googleapis.com/v1beta/models"
@@ -416,6 +416,21 @@ def predict_symptoms():
     severity = str(data.get("severity", "unspecified"))[:30]
     duration = str(data.get("duration", "unspecified"))[:80]
     department = str(data.get("department", "general"))[:40].lower()
+    follow_up_answers = data.get("follow_up_answers", [])
+
+    if not isinstance(follow_up_answers, list):
+        follow_up_answers = []
+
+    follow_up_answers = [
+        {
+            "question": re.sub(r"\s+", " ", str(item.get("question", ""))).strip()[:300],
+            "answer": re.sub(r"\s+", " ", str(item.get("answer", ""))).strip()[:1200]
+        }
+        for item in follow_up_answers[:3]
+        if isinstance(item, dict)
+        and str(item.get("question", "")).strip()
+        and str(item.get("answer", "")).strip()
+    ]
     if len(symptoms) < 5:
         return jsonify({"error": "Please describe how you are feeling in a little more detail."}), 400
     if len(symptoms) > 4000:
@@ -423,26 +438,78 @@ def predict_symptoms():
     if not GEMINI_API_KEY:
         return jsonify({"error": "AI service is not configured yet. Set GOOGLE_API_KEY on the server.", "configuration_required": True}), 503
 
-    urgent = emergency_red_flags(symptoms) or severity.lower() == "severe"
+    follow_up_text = " ".join(
+        f"{item['question']} {item['answer']}" for item in follow_up_answers
+    )
+    urgent = (
+        emergency_red_flags(symptoms + " " + follow_up_text)
+        or severity.lower() == "severe"
+    )
+
+    # Include only profile information the patient has voluntarily supplied.
+    profile = get_db().execute(
+        "SELECT date_of_birth, gender, allergies FROM users WHERE id = ?",
+        (session["user_id"],)
+    ).fetchone()
+    profile = dict(profile) if profile else {}
+    patient_allergies = str(profile.get("allergies") or "Not provided")[:1000]
+    patient_age = None
+    dob = str(profile.get("date_of_birth") or "").strip()
+    if dob:
+        try:
+            birth_date = datetime.strptime(dob, "%Y-%m-%d").date()
+            today = datetime.now().date()
+            patient_age = today.year - birth_date.year - ((today.month, today.day) < (birth_date.month, birth_date.day))
+        except ValueError:
+            patient_age = None
+
+    allergy_text = patient_allergies.strip().lower()
+    allergies_clearly_none = allergy_text in {"", "none", "no", "no known allergies", "n/a", "na"}
+    medication_context_safe = patient_age is not None and patient_age >= 18 and allergies_clearly_none
+
+    has_follow_up = bool(follow_up_answers)
+    follow_up_block = (
+        "Patient follow-up answers (use these in the final assessment): "
+        + json.dumps(follow_up_answers, ensure_ascii=False)
+        if has_follow_up else "No follow-up answers have been submitted yet."
+    )
+
     system = (
         "You are HelpLine24/7 AI, a cautious health-information assistant. Understand casual messages, "
         "including Bengali, Banglish, English, mixed language, informal spelling and WhatsApp-style wording. "
-        "Always generate the complete prediction report in clear, simple English, regardless of the language "
-        "used by the user. Do not diagnose, claim certainty, prescribe medicines, "
-        "give dosages, or tell users to start/stop medication. Ask concise follow-up questions when information "
-        "is missing. Explain possible general causes only as possibilities. For red flags, clearly advise immediate "
-        "emergency medical care. Never describe model scores as probabilities. Return valid JSON only with keys: "
-        "headline (string), explanation (string), possible_causes (array of strings), self_care (array of strings), "
-        "follow_up_questions (array of strings), future_precautions (array of strings), seek_care (string)."
+        "Always generate the complete report in clear, simple English. Do not diagnose or claim certainty. "
+        "Explain possible causes only as possibilities. Never describe model scores as probabilities. "
+        "If the patient has submitted follow-up answers, incorporate every answer into the final explanation, "
+        "recommendations and safety assessment, and return an empty follow_up_questions array. Do not ask another round. "
+        "If no follow-up answers were submitted, ask at most 3 concise, clinically relevant questions only when needed. "
+        "For medication_guidance, provide general educational information only: at most 2 commonly used "
+        "non-prescription medicine options or medicine categories that are relevant to the described symptoms. "
+        "Do not prescribe, do not give dose, strength, frequency, duration, or a personalized medication schedule. "
+        "Do not recommend antibiotics, prescription-only medicines, controlled drugs, steroids, or starting/stopping "
+        "any existing medicine. Do not imply that an option is suitable for this patient. If the symptom pattern is "
+        "unclear, the patient may be a child, pregnancy status or medical history is relevant but unknown, there are "
+        "reported allergies, or there is a possible emergency, return medication_guidance as an empty array. "
+        "For each included item return: name, purpose, pros (array), cons (array), timing (must say to follow the "
+        "specific product label and confirm with a pharmacist/clinician; never provide a dose or schedule), caution, "
+        "and source (say general educational information, not a prescription). Mention important common risks and "
+        "contraindications without overclaiming. Do not invent a medicine or claim it treats the underlying cause. "
+        "For red flags, clearly advise immediate emergency medical care and return no medication suggestions. "
+        "Return valid JSON only with keys: headline (string), explanation (string), possible_causes (array of strings), "
+        "self_care (array of strings), follow_up_questions (array of strings), future_precautions (array of strings), "
+        "seek_care (string), medication_guidance (array of objects)."
     )
     prompt = (
         f"Department: {department}. User's message: {symptoms}. "
         f"Reported severity: {severity}. Duration: {duration}. "
+        f"Patient age (from profile if supplied): {patient_age if patient_age is not None else 'Not provided'}. "
+        f"Patient-reported allergies: {patient_allergies}. "
         f"Emergency keyword screen: {'possible red flag detected' if urgent else 'no keyword red flag detected'}. "
-        "Provide cautious educational guidance, not a diagnosis."
+        f"{follow_up_block} "
+        "Provide cautious educational guidance, not a diagnosis or prescription. "
+        "If a medication option cannot be discussed safely from the information available, return an empty array."
     )
     try:
-        raw = gemini_generate([{"text": prompt}], system, max_output_tokens=850, temperature=0.2, timeout=90)
+        raw = gemini_generate([{"text": prompt}], system, max_output_tokens=1400, temperature=0.2, timeout=90)
         result = parse_json_response(raw)
         headline = str(result.get("headline") or ("Urgent medical assessment may be needed" if urgent else "Symptom information"))
         if urgent:
@@ -454,14 +521,45 @@ def predict_symptoms():
         self_care = result.get("self_care", [])
         questions = result.get("follow_up_questions", [])
         future_precautions = result.get("future_precautions", [])
+        medication_guidance = result.get("medication_guidance", [])
+
         causes = causes if isinstance(causes, list) else []
         self_care = self_care if isinstance(self_care, list) else []
         questions = questions if isinstance(questions, list) else []
         future_precautions = future_precautions if isinstance(future_precautions, list) else []
+        medication_guidance = medication_guidance if isinstance(medication_guidance, list) else []
+
         causes = [str(item)[:300] for item in causes[:5]]
         self_care = [str(item)[:300] for item in self_care[:6]]
-        questions = [str(item)[:300] for item in questions[:5]]
+        # Initial round: at most 3 questions. Final round: never ask again.
+        questions = [] if (has_follow_up or urgent) else [str(item)[:300] for item in questions[:3]]
         future_precautions = [str(item)[:300] for item in future_precautions[:6]]
+
+        # Normalize model output to the exact structure consumed by dashboard-final.js.
+        cleaned_medications = []
+        if not urgent and medication_context_safe:
+            for item in medication_guidance[:2]:
+                if not isinstance(item, dict):
+                    continue
+                name = re.sub(r"\s+", " ", str(item.get("name", ""))).strip()[:120]
+                if not name:
+                    continue
+
+                def clean_med_list(value, limit=4):
+                    if not isinstance(value, list):
+                        value = [value] if isinstance(value, str) and value.strip() else []
+                    return [re.sub(r"\s+", " ", str(entry)).strip()[:300]
+                            for entry in value[:limit] if str(entry).strip()]
+
+                cleaned_medications.append({
+                    "name": name,
+                    "purpose": str(item.get("purpose", ""))[:500],
+                    "pros": clean_med_list(item.get("pros")),
+                    "cons": clean_med_list(item.get("cons")),
+                    "timing": "Timing depends on the exact product and formulation. Follow its package leaflet and ask a pharmacist whether it should be taken with food. No personal dose or schedule is provided.",
+                    "caution": str(item.get("caution") or "Check allergies, age, pregnancy status, medical conditions and interactions with a pharmacist or clinician before use.")[:700],
+                    "source": "General educational information only; not a prescription. Confirm suitability with a qualified pharmacist or clinician."
+                })
         save_history(f"{department.title()} analysis", headline)
         metadata = build_report_metadata(
         kind=department.title(),
@@ -494,6 +592,8 @@ def predict_symptoms():
             "recommendations": self_care,
 
             "future_precautions": future_precautions,
+
+            "medication_guidance": cleaned_medications,
 
             "confidence": None,
 
@@ -781,10 +881,14 @@ def summarize_report():
         else:
             try:
                 import fitz
-                doc = fitz.open(stream=raw, filetype="pdf")
-                text = "\n".join(page.get_text() for page in doc)
+                with fitz.open(stream=raw, filetype="pdf") as doc:
+                    if doc.is_encrypted:
+                        return jsonify({"error": "This PDF is password-protected. Upload an unlocked copy."}), 400
+                    text = "\n".join(page.get_text("text") for page in doc)
             except ImportError:
                 return jsonify({"error": "PDF text extraction dependency is missing. Install PyMuPDF, then restart the app."}), 503
+            except Exception:
+                return jsonify({"error": "This PDF could not be parsed. Try exporting it again or upload a text-based PDF."}), 400
     except Exception:
         return jsonify({"error": "Could not read this document. Try a text-based PDF or TXT file."}), 400
     text = re.sub(r"\s+", " ", text).strip()
@@ -990,6 +1094,14 @@ def prevent_private_response_caching(response):
         response.headers["Vary"] = "Cookie"
 
     return response
+
+
+@app.errorhandler(413)
+def request_too_large(_error):
+    if request.path.startswith("/api/"):
+        return jsonify({"error": "The upload is too large. Keep each file under 8 MB."}), 413
+    flash("The uploaded file is too large. Keep it under 8 MB.", "danger")
+    return redirect(request.referrer or url_for("home"))
 
 
 @app.route("/health")
